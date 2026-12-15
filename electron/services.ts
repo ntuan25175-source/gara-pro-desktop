@@ -291,6 +291,258 @@ export function deleteVehicle(id: number) {
   return true;
 }
 
+export function bulkDeleteVehicles(ids: number[]) {
+  const cleanIds = Array.from(new Set((ids || []).map((x) => Number(x)).filter(Boolean)));
+  let deleted = 0;
+  const skipped: { id: number; plate: string; ro_count: number }[] = [];
+  transaction(() => {
+    for (const id of cleanIds) {
+      const v = get<any>('SELECT id, plate FROM vehicles WHERE id = ?', [id]);
+      if (!v) continue;
+      const n = scalar('SELECT COUNT(*) FROM repair_orders WHERE vehicle_id = ?', [id]);
+      if (n > 0) {
+        skipped.push({ id, plate: v.plate, ro_count: n });
+      } else {
+        run('DELETE FROM vehicles WHERE id = ?', [id]);
+        deleted++;
+      }
+    }
+  });
+  return { deleted, skipped };
+}
+
+export function bulkDeleteCustomers(ids: number[]) {
+  const cleanIds = Array.from(new Set((ids || []).map((x) => Number(x)).filter(Boolean)));
+  let deleted = 0;
+  const skipped: { id: number; name: string; reason: string }[] = [];
+  transaction(() => {
+    for (const id of cleanIds) {
+      const c = get<any>('SELECT id, name FROM customers WHERE id = ?', [id]);
+      if (!c) continue;
+      const roCount = scalar('SELECT COUNT(*) FROM repair_orders WHERE customer_id = ?', [id]);
+      const pvCount = scalar('SELECT COUNT(*) FROM payment_vouchers WHERE customer_id = ?', [id]);
+      if (roCount > 0 || pvCount > 0) {
+        skipped.push({
+          id,
+          name: c.name,
+          reason: roCount > 0 ? `Đã có ${roCount} lệnh sửa chữa` : `Đã có ${pvCount} phiếu thu`
+        });
+      } else {
+        run('DELETE FROM vehicles WHERE customer_id = ?', [id]);
+        run('DELETE FROM customers WHERE id = ?', [id]);
+        deleted++;
+      }
+    }
+  });
+  return { deleted, skipped };
+}
+
+export function bulkUpdateVehicles(rows: any[]) {
+  let created = 0;
+  let updated = 0;
+  transaction(() => {
+    for (const r of rows || []) {
+      const plate = String(r.plate || '').trim().toUpperCase();
+      if (!plate) continue;
+      if (!r.customer_id) throw new Error(`Vui lòng chọn chủ sở hữu cho xe ${plate}`);
+      if (r.id) {
+        saveVehicle({ ...r, plate });
+        updated++;
+      } else {
+        saveVehicle({ ...r, plate });
+        created++;
+      }
+    }
+  });
+  return { created, updated };
+}
+
+/**
+ * Thêm mới, Cập nhật (Sửa) và Xóa hàng loạt Xe & Khách hàng từ file Excel / Bảng dán
+ */
+export function bulkSyncVehiclesAndCustomers(payload: { defaultCustomerId?: number | null; rows: any[] }) {
+  const defaultCustomerId = payload?.defaultCustomerId ? Number(payload.defaultCustomerId) : null;
+  const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+  let created = 0;
+  let updated = 0;
+  let deleted = 0;
+  let customersCreated = 0;
+  const skipped: { plate: string; reason: string }[] = [];
+
+  const findExistingCustomer = (r: any): any | null => {
+    const code = String(r.customer_code || '').trim();
+    if (code) {
+      const hit = get<any>('SELECT * FROM customers WHERE UPPER(code) = UPPER(?)', [code]);
+      if (hit) return hit;
+    }
+    const tax = String(r.customer_tax_code || '').trim();
+    if (tax) {
+      const hit = get<any>('SELECT * FROM customers WHERE tax_code = ?', [tax]);
+      if (hit) return hit;
+    }
+    const phoneDigits = String(r.customer_phone || '').replace(/\D/g, '');
+    const name = String(r.customer_name || '').trim();
+    if (phoneDigits.length >= 8 && name) {
+      const hit = get<any>(
+        `SELECT * FROM customers WHERE REPLACE(REPLACE(REPLACE(phone,' ',''),'.',''),'-','') = ? AND LOWER(name) = LOWER(?)`,
+        [phoneDigits, name]
+      );
+      if (hit) return hit;
+    }
+    if (name) {
+      const hit = get<any>('SELECT * FROM customers WHERE LOWER(name) = LOWER(?)', [name]);
+      if (hit) return hit;
+    }
+    if (phoneDigits.length >= 9) {
+      const hit = get<any>(`SELECT * FROM customers WHERE REPLACE(REPLACE(REPLACE(phone,' ',''),'.',''),'-','') = ?`, [phoneDigits]);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  let walkInCustomerId: number | null = null;
+  const getOrCreateWalkInCustomer = (): number => {
+    if (walkInCustomerId) return walkInCustomerId;
+    const existing = get<any>(`SELECT id FROM customers WHERE LOWER(name) = LOWER('Khách lẻ')`);
+    if (existing) {
+      walkInCustomerId = existing.id;
+      return existing.id;
+    }
+    walkInCustomerId = saveCustomer({ name: 'Khách lẻ', type: 'individual' });
+    customersCreated++;
+    return walkInCustomerId!;
+  };
+
+  transaction(() => {
+    for (const r of rows) {
+      const plate = String(r.plate || '').trim().toUpperCase();
+      const action = String(r.action || 'upsert').toLowerCase();
+      const byId = r.vehicle_id ? get<any>('SELECT * FROM vehicles WHERE id = ?', [Number(r.vehicle_id)]) : null;
+      const byPlate = plate ? findVehicleByPlate(plate) : null;
+      const existingVeh = byId || byPlate;
+
+      if (action === 'delete') {
+        if (!existingVeh) {
+          if (plate) skipped.push({ plate, reason: 'Không tìm thấy biển số này trong hệ thống để xóa' });
+          continue;
+        }
+        const roCount = scalar('SELECT COUNT(*) FROM repair_orders WHERE vehicle_id = ?', [existingVeh.id]);
+        if (roCount > 0) {
+          skipped.push({ plate: existingVeh.plate, reason: `Xe đã có ${roCount} lệnh sửa chữa, không thể xóa` });
+        } else {
+          run('DELETE FROM vehicles WHERE id = ?', [existingVeh.id]);
+          deleted++;
+        }
+        continue;
+      }
+
+      if (!plate) continue;
+
+      // Resolve customer_id
+      let customerId: number | null = r.customer_id ? Number(r.customer_id) : null;
+      const hasCustomerInfo = Boolean(
+        String(r.customer_name || '').trim() ||
+          String(r.customer_code || '').trim() ||
+          String(r.customer_tax_code || '').trim() ||
+          String(r.customer_phone || '').trim()
+      );
+
+      if (!customerId && hasCustomerInfo) {
+        const existingCust = findExistingCustomer(r);
+        if (existingCust) {
+          customerId = existingCust.id;
+          // Update non-empty customer attributes if supplied in Excel
+          const newPhone = String(r.customer_phone || '').trim() || existingCust.phone;
+          const newTax = String(r.customer_tax_code || '').trim() || existingCust.tax_code;
+          const newAddr = String(r.customer_address || '').trim() || existingCust.address;
+          const newType =
+            r.customer_type === 'company' || Boolean(String(r.customer_tax_code || '').trim())
+              ? 'company'
+              : existingCust.type;
+          if (
+            newPhone !== existingCust.phone ||
+            newTax !== existingCust.tax_code ||
+            newAddr !== existingCust.address ||
+            newType !== existingCust.type
+          ) {
+            run('UPDATE customers SET phone=?, tax_code=?, address=?, type=? WHERE id=?', [
+              newPhone,
+              newTax,
+              newAddr,
+              newType,
+              existingCust.id
+            ]);
+          }
+        } else if (String(r.customer_name || '').trim()) {
+          const isCompany =
+            r.customer_type === 'company' ||
+            Boolean(String(r.customer_tax_code || '').trim()) ||
+            /công ty|cty|tnhh|cổ phần|doanh nghiệp|chi nhánh/i.test(String(r.customer_name));
+          customerId = saveCustomer({
+            name: String(r.customer_name).trim(),
+            type: isCompany ? 'company' : 'individual',
+            phone: String(r.customer_phone || '').trim(),
+            tax_code: String(r.customer_tax_code || '').trim(),
+            address: String(r.customer_address || '').trim()
+          });
+          customersCreated++;
+        }
+      }
+
+      if (!customerId) {
+        if (defaultCustomerId) customerId = defaultCustomerId;
+        else if (existingVeh) customerId = existingVeh.customer_id;
+        else customerId = getOrCreateWalkInCustomer();
+      }
+
+      // Guard against duplicate plate belonging to another ID when renaming a plate via vehicle_id
+      if (existingVeh && byPlate && byPlate.id !== existingVeh.id) {
+        skipped.push({ plate, reason: `Biển số ${plate} bị trùng với một hồ sơ xe khác đã tồn tại` });
+        continue;
+      }
+
+      if (existingVeh) {
+        const brand = r.brand !== undefined && String(r.brand).trim() !== '' ? String(r.brand).trim() : existingVeh.brand;
+        const model = r.model !== undefined && String(r.model).trim() !== '' ? String(r.model).trim() : existingVeh.model;
+        const year = r.year !== undefined && String(r.year).trim() !== '' ? String(r.year).trim() : existingVeh.year;
+        const color = r.color !== undefined && String(r.color).trim() !== '' ? String(r.color).trim() : existingVeh.color;
+        const vin = r.vin !== undefined && String(r.vin).trim() !== '' ? String(r.vin).trim().toUpperCase() : existingVeh.vin;
+        const engineNo =
+          r.engine_no !== undefined && String(r.engine_no).trim() !== ''
+            ? String(r.engine_no).trim().toUpperCase()
+            : existingVeh.engine_no;
+        const lastOdo = Number(r.last_odo) > 0 ? Number(r.last_odo) : Number(existingVeh.last_odo || 0);
+        const notes = r.notes !== undefined && String(r.notes).trim() !== '' ? String(r.notes).trim() : existingVeh.notes;
+
+        run(
+          `UPDATE vehicles SET customer_id=?, plate=?, brand=?, model=?, year=?, color=?, vin=?, engine_no=?, last_odo=?, notes=? WHERE id=?`,
+          [customerId, plate, brand, model, year, color, vin, engineNo, lastOdo, notes, existingVeh.id]
+        );
+        updated++;
+      } else {
+        run(
+          `INSERT INTO vehicles(customer_id, plate, brand, model, year, color, vin, engine_no, last_odo, notes) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+          [
+            customerId,
+            plate,
+            String(r.brand || '').trim(),
+            String(r.model || '').trim(),
+            String(r.year || '').trim(),
+            String(r.color || '').trim(),
+            String(r.vin || '').trim().toUpperCase(),
+            String(r.engine_no || '').trim().toUpperCase(),
+            Number(r.last_odo || 0),
+            String(r.notes || '').trim()
+          ]
+        );
+        created++;
+      }
+    }
+  });
+
+  return { created, updated, deleted, customersCreated, skipped };
+}
+
 export function getVehicleHistory(vehicleId: number) {
   const vehicle = get<any>(
     `SELECT v.*, c.name AS customer_name, c.phone AS customer_phone, c.address AS customer_address

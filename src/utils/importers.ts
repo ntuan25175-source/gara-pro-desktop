@@ -323,3 +323,242 @@ export function parsePastedClipboardText(text: string, defaultVat = 8): ParsedIm
   }
   return out.filter((i) => i.part_name);
 }
+
+// ============================================================
+// Smart Excel / Clipboard Parser for Customers & Vehicles (Bulk Add / Edit / Delete)
+// ============================================================
+
+export interface ParsedVehicleExcelRow {
+  vehicle_id?: number | null;
+  plate: string;
+  brand: string;
+  model: string;
+  year: string;
+  color: string;
+  vin: string;
+  engine_no: string;
+  last_odo: number;
+  notes: string;
+  customer_code: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_type: 'individual' | 'company';
+  customer_tax_code: string;
+  customer_address: string;
+  action: 'upsert' | 'delete';
+}
+
+function parseVehicleAction(raw: any): 'upsert' | 'delete' {
+  const s = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (s === 'xoa' || s === 'xoa xe' || s === 'delete' || s === 'del' || s === 'remove' || s === 'huy') {
+    return 'delete';
+  }
+  return 'upsert';
+}
+
+function parseVehicleMatrix(matrix: any[][]): ParsedVehicleExcelRow[] {
+  if (!matrix.length) return [];
+
+  // 1. Detect best header row in first 12 rows
+  const headerKeywords = [
+    'biển số',
+    'bien so',
+    'bks',
+    'biển kiểm soát',
+    'plate',
+    'hãng',
+    'dòng xe',
+    'model',
+    'số khung',
+    'vin',
+    'số máy',
+    'odo',
+    'tên khách',
+    'chủ xe',
+    'khách hàng',
+    'điện thoại',
+    'sđt'
+  ];
+  let headerIdx = -1;
+  let bestScore = 0;
+  for (let i = 0; i < Math.min(12, matrix.length); i++) {
+    const row = (matrix[i] || []).map((c) => String(c ?? '').trim().toLowerCase());
+    let score = 0;
+    for (const cell of row) {
+      if (!cell) continue;
+      if (headerKeywords.some((kw) => cell.includes(kw))) score++;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      headerIdx = i;
+    }
+  }
+
+  const hasHeader = bestScore >= 1 && headerIdx >= 0;
+  const headers = hasHeader ? (matrix[headerIdx] || []).map((c) => String(c ?? '').trim().toLowerCase()) : [];
+
+  const findCol = (patterns: RegExp[], exclude?: RegExp): number => {
+    for (const p of patterns) {
+      const idx = headers.findIndex((h) => p.test(h) && (!exclude || !exclude.test(h)));
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  };
+
+  let idCol = -1;
+  let plateCol = -1;
+  let brandCol = -1;
+  let modelCol = -1;
+  let yearCol = -1;
+  let colorCol = -1;
+  let vinCol = -1;
+  let engineCol = -1;
+  let odoCol = -1;
+  let notesCol = -1;
+  let custCodeCol = -1;
+  let custNameCol = -1;
+  let custPhoneCol = -1;
+  let custTypeCol = -1;
+  let custTaxCol = -1;
+  let custAddrCol = -1;
+  let actionCol = -1;
+
+  if (hasHeader) {
+    idCol = findCol([/^id\s*xe$/i, /^vehicle[_\s]*id$/i, /^mã\s*id\s*xe$/i]);
+    plateCol = findCol([/biển\s*số|bien\s*so|^bks$|biển\s*kiểm\s*soát|plate/i]);
+    brandCol = findCol([/hãng|hiệu\s*xe|hang\s*xe|brand|make/i]);
+    modelCol = findCol([/dòng\s*xe|dong\s*xe|model|loại\s*xe|tên\s*xe/i], /phân\s*loại\s*kh|loại\s*kh/i);
+    yearCol = findCol([/năm|nam\s*sx|đời|doi\s*xe|year/i]);
+    colorCol = findCol([/màu|mau\s*son|color/i]);
+    vinCol = findCol([/số\s*khung|so\s*khung|\bvin\b/i]);
+    engineCol = findCol([/số\s*máy|so\s*may|engine/i]);
+    odoCol = findCol([/\bodo\b|số\s*km|so\s*km|\bkm\b|công\s*tơ/i]);
+    custCodeCol = findCol([/mã\s*kh|ma\s*kh|customer\s*code/i]);
+    custNameCol = findCol([/tên\s*khách|khách\s*hàng|chủ\s*xe|chủ\s*sở\s*hữu|công\s*ty|ten\s*kh|customer|owner/i], /mã\s*kh|loại\s*kh/i);
+    custPhoneCol = findCol([/điện\s*thoại|dien\s*thoai|sđt|sdt|phone|mobile|di\s*động/i]);
+    custTypeCol = findCol([/loại\s*kh|phân\s*loại\s*kh|nhóm\s*kh/i]);
+    custTaxCol = findCol([/mã\s*số\s*thuế|\bmst\b|tax/i]);
+    custAddrCol = findCol([/địa\s*chỉ|dia\s*chi|address/i]);
+    actionCol = findCol([/thao\s*tác|hành\s*động|trạng\s*thái\s*xử\s*lý|action|^xóa$/i]);
+    notesCol = findCol([/ghi\s*chú|ghi\s*chu|note/i]);
+  }
+
+  const startRow = hasHeader ? headerIdx + 1 : 0;
+  const out: ParsedVehicleExcelRow[] = [];
+
+  for (let r = startRow; r < matrix.length; r++) {
+    const row = matrix[r] || [];
+    if (row.every((c) => String(c ?? '').trim() === '')) continue;
+
+    if (hasHeader && plateCol >= 0) {
+      const plate = String(row[plateCol] ?? '')
+        .trim()
+        .toUpperCase();
+      if (!plate || /^(biển\s*số|bks|ví\s*dụ|vd:)/i.test(plate)) continue;
+
+      const rawType = custTypeCol >= 0 ? String(row[custTypeCol] ?? '').toLowerCase() : '';
+      const taxCode = custTaxCol >= 0 ? String(row[custTaxCol] ?? '').trim() : '';
+      const custName = custNameCol >= 0 ? String(row[custNameCol] ?? '').trim() : '';
+      const isCompany =
+        /công\s*ty|doanh\s*nghiệp|company|dn/i.test(rawType) ||
+        Boolean(taxCode) ||
+        /công\s*ty|cty|tnhh|cổ\s*phần/i.test(custName);
+
+      const rawId = idCol >= 0 ? Number(String(row[idCol] ?? '').trim()) : 0;
+
+      out.push({
+        vehicle_id: rawId > 0 ? rawId : null,
+        plate,
+        brand: brandCol >= 0 ? String(row[brandCol] ?? '').trim() : '',
+        model: modelCol >= 0 ? String(row[modelCol] ?? '').trim() : '',
+        year: yearCol >= 0 ? String(row[yearCol] ?? '').trim() : '',
+        color: colorCol >= 0 ? String(row[colorCol] ?? '').trim() : '',
+        vin: vinCol >= 0 ? String(row[vinCol] ?? '').trim().toUpperCase() : '',
+        engine_no: engineCol >= 0 ? String(row[engineCol] ?? '').trim().toUpperCase() : '',
+        last_odo: odoCol >= 0 ? Math.round(parseVnNumber(row[odoCol])) : 0,
+        notes: notesCol >= 0 ? String(row[notesCol] ?? '').trim() : '',
+        customer_code: custCodeCol >= 0 ? String(row[custCodeCol] ?? '').trim() : '',
+        customer_name: custName,
+        customer_phone: custPhoneCol >= 0 ? String(row[custPhoneCol] ?? '').trim() : '',
+        customer_type: isCompany ? 'company' : 'individual',
+        customer_tax_code: taxCode,
+        customer_address: custAddrCol >= 0 ? String(row[custAddrCol] ?? '').trim() : '',
+        action: actionCol >= 0 ? parseVehicleAction(row[actionCol]) : 'upsert'
+      });
+    } else {
+      // Headerless paste fallback:
+      // Strip leading STT number if present
+      const cols = row.map((c) => String(c ?? '').trim());
+      if (cols.length >= 3 && /^\d{1,3}$/.test(cols[0]) && /[A-Za-z]/.test(cols[1])) {
+        cols.shift();
+      }
+      const plate = (cols[0] || '').toUpperCase();
+      if (!plate) continue;
+      if (cols.length <= 3) {
+        // [Biển số, Tên khách?, SĐT?]
+        out.push({
+          vehicle_id: null,
+          plate,
+          brand: '',
+          model: '',
+          year: '',
+          color: '',
+          vin: '',
+          engine_no: '',
+          last_odo: 0,
+          notes: '',
+          customer_code: '',
+          customer_name: cols[1] || '',
+          customer_phone: cols[2] || '',
+          customer_type: /công\s*ty|cty|tnhh/i.test(cols[1] || '') ? 'company' : 'individual',
+          customer_tax_code: '',
+          customer_address: '',
+          action: 'upsert'
+        });
+      } else {
+        // [Biển số, Hãng, Dòng xe, Năm?, Màu?, ODO?, Tên khách?, SĐT?]
+        out.push({
+          vehicle_id: null,
+          plate,
+          brand: cols[1] || '',
+          model: cols[2] || '',
+          year: cols[3] || '',
+          color: cols[4] || '',
+          vin: '',
+          engine_no: '',
+          last_odo: cols[5] ? Math.round(parseVnNumber(cols[5])) : 0,
+          notes: '',
+          customer_code: '',
+          customer_name: cols[6] || '',
+          customer_phone: cols[7] || '',
+          customer_type: /công\s*ty|cty|tnhh/i.test(cols[6] || '') ? 'company' : 'individual',
+          customer_tax_code: '',
+          customer_address: '',
+          action: 'upsert'
+        });
+      }
+    }
+  }
+
+  return out;
+}
+
+export function parseVehicleExcelBuffer(buffer: ArrayBuffer): ParsedVehicleExcelRow[] {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const matrix: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  return parseVehicleMatrix(matrix);
+}
+
+export function parseVehicleClipboardText(text: string): ParsedVehicleExcelRow[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const matrix = lines.map((l) => (l.includes('\t') ? l.split('\t') : l.split(/\s{2,}|;/)));
+  return parseVehicleMatrix(matrix);
+}
