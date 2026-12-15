@@ -57,7 +57,6 @@ import {
   matchesSearch,
   moneyToVietnameseWords,
   normalizeItemName,
-  OLD_PARTS_LABELS,
   RO_STATUS_META,
   todayISO
 } from '../utils/format';
@@ -730,16 +729,6 @@ export function RepairOrdersPage({
               </select>
             </Field>
 
-            <Field label="Xác nhận phụ tùng cũ tháo xe">
-              <select className="input" value={quickOldParts} onChange={(e) => setQuickOldParts(e.target.value as OldPartsAction)}>
-                {Object.entries(OLD_PARTS_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
             <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 flex justify-between font-bold text-rose-700">
               <span>Chuyển vào Sổ Công nợ Khách hàng:</span>
               <span>{formatCurrency(Math.max(0, quickSettleRo.total_amount - quickSettleRo.paid_amount - quickPayAmount))}</span>
@@ -1116,7 +1105,7 @@ function RepairOrderWorkspaceModal({
             2. Báo giá – Phụ tùng – Nhân công – Gia công ngoài ({form.items.length})
           </button>
           <button className={`tab ${activeTab === 'settlement' ? 'tab-active' : ''}`} onClick={() => setActiveTab('settlement')}>
-            3. Nghiệm thu, Phụ tùng cũ, Bảo hành & Lãi gộp xe
+            3. Nghiệm thu, Bảo hành & Thanh toán
           </button>
         </div>
 
@@ -1639,39 +1628,13 @@ function RepairOrderWorkspaceModal({
             </div>
           )}
 
-          {/* Sub-tab 3: Old Parts Confirmation [Mục 4], Warranty & Payments */}
+          {/* Sub-tab 3: Warranty & Payments */}
           {activeTab === 'settlement' && (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-4">
-                <div className="rounded-lg border p-4 space-y-2.5">
-                  <div className="text-sm font-bold text-slate-800">
-                    Xác nhận xử lý Phụ tùng cũ tháo ra từ xe (In lên Biên bản Nghiệm thu)
-                  </div>
-                  {(['returned_to_customer', 'kept_at_garage', 'insurance_collected'] as OldPartsAction[]).map((k) => (
-                    <label key={k} className="flex cursor-pointer items-start gap-2 rounded border p-2.5 text-sm hover:bg-slate-50">
-                      <input
-                        type="radio"
-                        name="old_parts_action"
-                        checked={form.old_parts_action === k}
-                        onChange={() => setForm({ ...form, old_parts_action: k })}
-                        className="mt-1"
-                      />
-                      <span>{OLD_PARTS_LABELS[k]}</span>
-                    </label>
-                  ))}
-                  <Field label="Ghi chú chi tiết phụ tùng cũ (nếu cần)">
-                    <input
-                      className="input"
-                      placeholder="VD: Đã bỏ 4 bugi cũ + 1 bộ má phanh cũ vào cốp sau xe..."
-                      value={form.old_parts_note || ''}
-                      onChange={(e) => setForm({ ...form, old_parts_note: e.target.value })}
-                    />
-                  </Field>
-                </div>
-
                 <Field label="Điều khoản & Ghi chú Bảo hành in trên phiếu Quyết toán">
                   <textarea
-                    rows={3}
+                    rows={5}
                     className="input"
                     value={form.warranty_note || ''}
                     onChange={(e) => setForm({ ...form, warranty_note: e.target.value })}
@@ -1844,20 +1807,6 @@ function RepairOrderWorkspaceModal({
               <select className="input" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
                 <option value="Chuyển khoản">Chuyển khoản ngân hàng</option>
                 <option value="Tiền mặt">Tiền mặt</option>
-              </select>
-            </Field>
-
-            <Field label="Xác nhận phụ tùng cũ tháo xe">
-              <select
-                className="input"
-                value={form.old_parts_action}
-                onChange={(e) => setForm({ ...form, old_parts_action: e.target.value })}
-              >
-                {Object.entries(OLD_PARTS_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
               </select>
             </Field>
 

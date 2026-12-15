@@ -1,5 +1,5 @@
 import { GarageProfile, PrintDocType, PrintTemplateConfig } from '../types';
-import { formatDateVN, formatNumber, moneyToVietnameseWords, OLD_PARTS_LABELS } from './format';
+import { formatDateVN, formatNumber, moneyToVietnameseWords } from './format';
 
 export const DEFAULT_PROFILE: GarageProfile = {
   name: 'GARA Ô TÔ CỦA BẠN',
@@ -78,7 +78,7 @@ export const DEFAULT_TEMPLATES: Record<PrintDocType, PrintTemplateConfig> = {
     showBanner: true,
     showQr: true,
     showTaxBreakdown: true,
-    showOldPartsNote: true,
+    showOldPartsNote: false,
     showVehicleDetails: true,
     footerNote:
       'Khách hàng đã kiểm tra, chạy thử xe và đồng ý nghiệm thu các hạng mục sửa chữa nêu trên. Xe được bàn giao trong tình trạng hoạt động bình thường.',
@@ -208,7 +208,6 @@ export const PLACEHOLDER_DOCS: { key: string; desc: string }[] = [
   { key: 'da_thanh_toan', desc: 'Đã thanh toán' },
   { key: 'con_no', desc: 'Còn phải thanh toán / dư nợ' },
   { key: 'so_tien_bang_chu', desc: 'Số tiền bằng chữ' },
-  { key: 'phu_tung_cu', desc: 'Xác nhận xử lý phụ tùng cũ tháo xe' },
   { key: 'bao_hanh', desc: 'Ghi chú bảo hành' },
   { key: 'ghi_chu_cuoi', desc: 'Ghi chú cuối phiếu' },
   { key: 'chu_ky', desc: 'Khối chữ ký' }
@@ -597,18 +596,9 @@ function buildSettlement(ro: any, p: GarageProfile, t: PrintTemplateConfig): Bui
     showPaid: true
   });
   const words = `<div class="words">Tổng cộng bằng chữ: <b>${esc(moneyToVietnameseWords(ro.total_amount))}</b></div>`;
-  const opts = ['returned_to_customer', 'kept_at_garage', 'insurance_collected'];
-  const oldParts = t.showOldPartsNote
-    ? `<div class="box"><b>XÁC NHẬN XỬ LÝ PHỤ TÙNG CŨ THÁO RA TỪ XE:</b><br/>${opts
-        .map(
-          (k) =>
-            `<span class="chk">${ro.old_parts_action === k ? '☑' : '☐'}</span> ${esc(OLD_PARTS_LABELS[k])}`
-        )
-        .join('<br/>')}${ro.old_parts_note ? `<br/><i>Ghi chú: ${esc(ro.old_parts_note)}</i>` : ''}</div>`
-    : '';
   const warranty = ro.warranty_note || p.defaultWarrantyNote;
   const warrantyHtml = warranty ? `<div class="note"><b>Bảo hành:</b> ${esc(warranty)}</div>` : '';
-  const body = `${info}${tbl.fullTable}${totals}${words}${oldParts}${warrantyHtml}${qrHtml(
+  const body = `${info}${tbl.fullTable}${totals}${words}${warrantyHtml}${qrHtml(
     p,
     t,
     ro.debt_amount > 0 ? `Nội dung CK: <b>${esc(ro.plate)} ${esc(ro.code)}</b> — Số tiền: <b>${money(ro.debt_amount)} đ</b>` : ''
@@ -624,7 +614,7 @@ function buildSettlement(ro: any, p: GarageProfile, t: PrintTemplateConfig): Bui
       bang_nhan_cong: tbl.labor,
       bang_gia_cong: tbl.outsource,
       bang_tong: totals + words,
-      phu_tung_cu: oldParts,
+      phu_tung_cu: '',
       bao_hanh: esc(warranty)
     },
     body,

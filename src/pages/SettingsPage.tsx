@@ -594,14 +594,6 @@ export function SettingsPage({
                     />
                     Hiện Số khung / Số máy
                   </label>
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={currentTpl.showOldPartsNote}
-                      onChange={(e) => updateCurrentTpl({ showOldPartsNote: e.target.checked })}
-                    />
-                    Hiện xác nhận Phụ tùng cũ
-                  </label>
                 </div>
 
                 <Field label="Lời ghi chú / Cam kết cuối phiếu">
