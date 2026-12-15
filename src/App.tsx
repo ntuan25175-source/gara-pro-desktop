@@ -16,6 +16,7 @@ import { DEFAULT_PROFILE, DEFAULT_TEMPLATES } from './utils/print';
 import { DashboardPage } from './pages/DashboardPage';
 import { RepairOrdersPage } from './pages/RepairOrdersPage';
 import { InventoryPage } from './pages/InventoryPage';
+import { LaborCatalogPage } from './pages/LaborCatalogPage';
 import { CustomersVehiclesPage } from './pages/CustomersVehiclesPage';
 import { SuppliersTechsPage } from './pages/SuppliersTechsPage';
 import { DebtPage } from './pages/DebtPage';
@@ -25,6 +26,7 @@ type NavKey =
   | 'dashboard'
   | 'repair_orders'
   | 'inventory'
+  | 'labor_catalog'
   | 'customers'
   | 'suppliers_techs'
   | 'debt'
@@ -36,6 +38,7 @@ export default function App() {
     dashboard: true,
     repair_orders: false,
     inventory: false,
+    labor_catalog: false,
     customers: false,
     suppliers_techs: false,
     debt: false,
@@ -90,6 +93,7 @@ export default function App() {
     { key: 'dashboard', label: 'Tổng quan & Báo cáo', icon: <LayoutDashboard size={18} /> },
     { key: 'repair_orders', label: 'Lệnh SC & Báo giá', icon: <ClipboardList size={18} /> },
     { key: 'inventory', label: 'Kho Phụ tùng', icon: <Package size={18} /> },
+    { key: 'labor_catalog', label: 'Bảng Nhân công', icon: <Wrench size={18} /> },
     { key: 'customers', label: 'Khách hàng & Xe', icon: <Users size={18} /> },
     { key: 'debt', label: 'Công nợ', icon: <Wallet size={18} /> },
     { key: 'suppliers_techs', label: 'Nhà cung cấp & Thợ', icon: <Truck size={18} /> },
@@ -171,6 +175,11 @@ export default function App() {
                 {visited.inventory && (
                   <div className={nav === 'inventory' ? 'h-full w-full' : 'hidden'}>
                     <InventoryPage profile={profile} templates={templates} />
+                  </div>
+                )}
+                {visited.labor_catalog && (
+                  <div className={nav === 'labor_catalog' ? 'h-full w-full' : 'hidden'}>
+                    <LaborCatalogPage profile={profile} />
                   </div>
                 )}
                 {visited.customers && (

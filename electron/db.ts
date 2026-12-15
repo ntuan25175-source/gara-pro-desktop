@@ -215,6 +215,22 @@ function createSchema() {
     notes TEXT DEFAULT ''
   );
 
+  CREATE TABLE IF NOT EXISTS labor_services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT,
+    name TEXT NOT NULL,
+    category TEXT DEFAULT 'Nhân công chung',
+    unit TEXT DEFAULT 'Lần',
+    price REAL DEFAULT 0,
+    vat_rate REAL DEFAULT 8,
+    commission_type TEXT DEFAULT 'percent',
+    commission_value REAL DEFAULT 0,
+    warranty TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_labor_services_cat ON labor_services(category);
+
   CREATE TABLE IF NOT EXISTS suppliers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT,

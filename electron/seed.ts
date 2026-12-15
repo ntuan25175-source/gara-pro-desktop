@@ -8,8 +8,37 @@ function daysAgo(n: number, hour = 9) {
   return { date: iso, stamp: `${iso} ${String(hour).padStart(2, '0')}:00:00` };
 }
 
+export function seedLaborCatalogIfEmpty() {
+  if (scalar('SELECT COUNT(*) FROM labor_services') > 0) return;
+  if (S.getSetting('labor_catalog_seeded', false)) return;
+
+  const defaultLabor = [
+    { code: 'NC-BD01', name: 'Công thay dầu máy & lọc dầu động cơ', category: 'Bảo dưỡng định kỳ', unit: 'Lần', price: 150000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '' },
+    { code: 'NC-BD02', name: 'Công bảo dưỡng định kỳ cấp nhỏ (5.000 - 10.000 km)', category: 'Bảo dưỡng định kỳ', unit: 'Xe', price: 300000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '01 tháng / 1.000 km' },
+    { code: 'NC-BD03', name: 'Công bảo dưỡng định kỳ cấp trung bình (20.000 km)', category: 'Bảo dưỡng định kỳ', unit: 'Xe', price: 550000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '03 tháng / 3.000 km' },
+    { code: 'NC-BD04', name: 'Công bảo dưỡng lớn toàn bộ cấp 40.000 / 80.000 km', category: 'Bảo dưỡng định kỳ', unit: 'Xe', price: 1200000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '03 tháng / 5.000 km' },
+    { code: 'NC-MG01', name: 'Công vệ sinh họng ga, cổ hút & súc rửa kim phun', category: 'Máy - Gầm', unit: 'Xe', price: 450000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '03 tháng' },
+    { code: 'NC-MG02', name: 'Công thay nước làm mát & súc rửa két nước', category: 'Máy - Gầm', unit: 'Lần', price: 250000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '' },
+    { code: 'NC-MG03', name: 'Công thay bộ côn / ly hợp', category: 'Máy - Gầm', unit: 'Bộ', price: 1500000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '06 tháng / 10.000 km' },
+    { code: 'NC-PL01', name: 'Công bảo dưỡng phanh 4 bánh & thay má phanh', category: 'Phanh - Lái - Treo', unit: 'Xe', price: 350000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '03 tháng' },
+    { code: 'NC-PL02', name: 'Công thay giảm xóc / cao su càng A / rotuyn', category: 'Phanh - Lái - Treo', unit: 'Bên', price: 350000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '03 tháng' },
+    { code: 'NC-PL03', name: 'Công cân chỉnh độ chụm thước lái 3D & cân bằng động', category: 'Lốp - Cân chỉnh', unit: 'Xe', price: 450000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '01 tháng' },
+    { code: 'NC-DD01', name: 'Công chẩn đoán lỗi điện - hộp ECU bằng máy chuyên dụng', category: 'Điện - Điều hòa', unit: 'Lần', price: 250000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '' },
+    { code: 'NC-DD02', name: 'Công bảo dưỡng điều hòa, vệ sinh dàn lạnh & nạp gas', category: 'Điện - Điều hòa', unit: 'Xe', price: 650000, vat_rate: 8, commission_type: 'percent', commission_value: 30, warranty: '03 tháng' },
+    { code: 'NC-DS01', name: 'Công gò sơn dặm cản trước / cản sau', category: 'Đồng - Sơn', unit: 'Cản', price: 900000, vat_rate: 8, commission_type: 'percent', commission_value: 35, warranty: '06 tháng màu sơn' },
+    { code: 'NC-DS02', name: 'Công gò sơn cánh cửa / tai xe', category: 'Đồng - Sơn', unit: 'Chi tiết', price: 1000000, vat_rate: 8, commission_type: 'percent', commission_value: 35, warranty: '06 tháng màu sơn' },
+    { code: 'NC-DS03', name: 'Công đánh bóng hiệu chỉnh bề mặt sơn toàn xe', category: 'Đồng - Sơn', unit: 'Xe', price: 1400000, vat_rate: 8, commission_type: 'percent', commission_value: 35, warranty: '' }
+  ];
+
+  for (const item of defaultLabor) {
+    S.saveLaborService(item);
+  }
+  S.setSetting('labor_catalog_seeded', true);
+}
+
 /** Seed demo data on first run so the user can explore immediately */
 export function seedIfEmpty() {
+  seedLaborCatalogIfEmpty();
   if (scalar('SELECT COUNT(*) FROM customers') > 0) return;
   if (S.getSetting('seeded', false)) return;
 

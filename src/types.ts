@@ -93,6 +93,20 @@ export interface Technician {
   notes: string;
 }
 
+export interface LaborService {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  unit: string;
+  price: number;
+  vat_rate: number;
+  commission_type: 'percent' | 'fixed';
+  commission_value: number;
+  warranty: string;
+  notes: string;
+}
+
 export interface Supplier {
   id: number;
   code: string;

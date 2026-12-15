@@ -22,6 +22,7 @@ import { api } from '../api';
 import {
   GarageProfile,
   InventoryItem,
+  LaborService,
   OldPartsAction,
   PrintDocType,
   PrintTemplateConfig,
@@ -97,6 +98,7 @@ export function RepairOrdersPage({
   const [boardOrders, setBoardOrders] = useState<RepairOrder[]>([]);
   const [listOrders, setListOrders] = useState<RepairOrder[]>([]);
   const [parts, setParts] = useState<InventoryItem[]>([]);
+  const [laborCatalog, setLaborCatalog] = useState<LaborService[]>([]);
   const [techs, setTechs] = useState<Technician[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -115,14 +117,16 @@ export function RepairOrdersPage({
   const suppressClickRef = React.useRef(false);
 
   const loadMeta = async () => {
-    const [p, t, s, v, mem] = await Promise.all([
+    const [p, lb, t, s, v, mem] = await Promise.all([
       api<InventoryItem[]>('listInventory', '', ''),
+      api<LaborService[]>('listLaborServices', '', ''),
       api<Technician[]>('listTechnicians'),
       api<Supplier[]>('listSuppliers', ''),
       api<Vehicle[]>('listVehicles', ''),
       api<any>('getVatMemory')
     ]);
     setParts(p);
+    setLaborCatalog(lb);
     setTechs(t);
     setSuppliers(s);
     setVehicles(v);
@@ -642,6 +646,7 @@ export function RepairOrdersPage({
         <RepairOrderWorkspaceModal
           initial={editingRo}
           parts={parts}
+          laborCatalog={laborCatalog}
           techs={techs}
           suppliers={suppliers}
           vehicles={vehicles}
@@ -753,6 +758,7 @@ export function RepairOrdersPage({
 function RepairOrderWorkspaceModal({
   initial,
   parts,
+  laborCatalog,
   techs,
   suppliers,
   vehicles,
@@ -764,6 +770,7 @@ function RepairOrderWorkspaceModal({
 }: {
   initial: any;
   parts: InventoryItem[];
+  laborCatalog: LaborService[];
   techs: Technician[];
   suppliers: Supplier[];
   vehicles: Vehicle[];
@@ -785,6 +792,7 @@ function RepairOrderWorkspaceModal({
     initial.id ? 'items' : 'reception'
   );
   const [showMultiParts, setShowMultiParts] = useState(false);
+  const [showMultiLabor, setShowMultiLabor] = useState(false);
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [showSettleDialog, setShowSettleDialog] = useState(false);
   const [payNow, setPayNow] = useState<number>(0);
@@ -883,18 +891,31 @@ function RepairOrderWorkspaceModal({
     [parts]
   );
 
-  const memoryLaborOptions = useMemo(
-    () =>
-      Object.entries(vatMemory)
-        .filter(([, m]) => m.item_type === 'labor' || m.item_type === 'outsource')
-        .map(([k, m]) => ({
+  const memoryLaborOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts = laborCatalog.map((lb) => {
+      seen.add(normalizeItemName(lb.name));
+      return {
+        value: `lb-${lb.id}`,
+        label: lb.name,
+        sub: `${lb.code} • ${lb.category} • ĐVT: ${lb.unit}`,
+        right: `${formatCurrency(lb.price)} • VAT ${lb.vat_rate}%`,
+        data: { ...lb, isLaborCatalog: true }
+      };
+    });
+    for (const [k, m] of Object.entries(vatMemory)) {
+      if ((m.item_type === 'labor' || m.item_type === 'outsource') && !seen.has(normalizeItemName(k))) {
+        opts.push({
           value: k,
           label: k,
+          sub: m.item_type === 'outsource' ? 'Gia công đã lưu' : 'Nhân công đã lưu',
           right: `${m.last_price ? formatCurrency(m.last_price) + ' • ' : ''}VAT ${m.vat_rate}%`,
-          data: m
-        })),
-    [vatMemory]
-  );
+          data: m as any
+        });
+      }
+    }
+    return opts;
+  }, [laborCatalog, vatMemory]);
 
   const addLine = (item_type: 'part' | 'labor' | 'outsource') => {
     const defaultTech = item_type === 'labor' ? techs.find((t) => t.id === form.lead_tech_id) || techs[0] : null;
@@ -1306,6 +1327,9 @@ function RepairOrderWorkspaceModal({
                   <button type="button" className="btn-outline py-1 text-xs" onClick={() => setShowMultiParts(true)}>
                     <CheckSquare size={14} /> Chọn nhiều phụ tùng
                   </button>
+                  <button type="button" className="btn-outline py-1 text-xs" onClick={() => setShowMultiLabor(true)}>
+                    <CheckSquare size={14} /> Chọn nhiều nhân công
+                  </button>
                   <button type="button" className="btn-outline py-1 text-xs" onClick={() => setShowBulkPaste(true)}>
                     <FileSpreadsheet size={14} /> Tải Excel / Dán Ctrl+V
                   </button>
@@ -1394,6 +1418,21 @@ function RepairOrderWorkspaceModal({
                                     cost_price: p.cost_price,
                                     unit_price: p.sell_price,
                                     vat_rate: p.vat_rate ?? defaultVat
+                                  });
+                                } else if (opt.data?.isLaborCatalog) {
+                                  const lb: LaborService = opt.data;
+                                  updateLine(idx, {
+                                    name: lb.name,
+                                    unit: lb.unit || 'Lần',
+                                    unit_price: lb.price,
+                                    vat_rate: lb.vat_rate ?? defaultVat,
+                                    warranty: lb.warranty || it.warranty,
+                                    ...(lb.commission_value > 0
+                                      ? {
+                                          commission_type: lb.commission_type || 'percent',
+                                          commission_value: lb.commission_value
+                                        }
+                                      : {})
                                   });
                                 } else if (opt.data) {
                                   updateLine(idx, {
@@ -1705,6 +1744,38 @@ function RepairOrderWorkspaceModal({
         />
       )}
 
+      {/* Multi-select labor services modal */}
+      {showMultiLabor && (
+        <MultiLaborPickerModal
+          laborList={laborCatalog}
+          onClose={() => setShowMultiLabor(false)}
+          onPick={(selected) => {
+            const defaultTech = techs.find((t) => t.id === form.lead_tech_id) || techs[0];
+            const rows: RepairOrderItem[] = selected.map((lb) => ({
+              item_type: 'labor',
+              part_id: null,
+              name: lb.name,
+              unit: lb.unit || 'Lần',
+              qty: 1,
+              cost_price: 0,
+              unit_price: lb.price,
+              discount_pct: 0,
+              vat_rate: lb.vat_rate ?? defaultVat,
+              line_before_tax: 0,
+              line_vat: 0,
+              line_total: 0,
+              technician_id: defaultTech?.id || null,
+              commission_type: lb.commission_value > 0 ? lb.commission_type : 'percent',
+              commission_value: lb.commission_value > 0 ? lb.commission_value : defaultTech?.default_commission_pct || 0,
+              commission_amount: 0,
+              outsource_paid: 0,
+              warranty: lb.warranty || ''
+            }));
+            setForm((f: any) => ({ ...f, items: [...f.items, ...rows] }));
+          }}
+        />
+      )}
+
       {/* Bulk Excel / Ctrl+V modal for Quotation */}
       {showBulkPaste && (
         <BulkImportModal
@@ -1718,26 +1789,33 @@ function RepairOrderWorkspaceModal({
                   (l.part_sku && p.sku.toLowerCase() === l.part_sku.toLowerCase()) ||
                   normalizeItemName(p.name) === normalizeItemName(l.part_name)
               );
+              const lbHit = !hit
+                ? laborCatalog.find(
+                    (lb) =>
+                      (l.part_sku && lb.code.toLowerCase() === l.part_sku.toLowerCase()) ||
+                      normalizeItemName(lb.name) === normalizeItemName(l.part_name)
+                  )
+                : undefined;
               const mem = vatMemory[normalizeItemName(l.part_name)];
               return {
                 item_type: hit ? 'part' : 'labor',
                 part_id: hit?.id || null,
-                part_sku: hit?.sku || l.part_sku,
-                name: hit?.name || l.part_name,
-                unit: hit?.unit || l.input_unit || 'Cái',
+                part_sku: hit?.sku || lbHit?.code || l.part_sku,
+                name: hit?.name || lbHit?.name || l.part_name,
+                unit: hit?.unit || lbHit?.unit || l.input_unit || (hit ? 'Cái' : 'Lần'),
                 qty: l.input_qty || 1,
                 cost_price: hit?.cost_price || 0,
-                unit_price: l.unit_price || hit?.sell_price || 0,
+                unit_price: l.unit_price || hit?.sell_price || lbHit?.price || 0,
                 discount_pct: 0,
-                vat_rate: hit ? hit.vat_rate : mem ? mem.vat_rate : l.vat_rate ?? defaultVat,
+                vat_rate: hit ? hit.vat_rate : lbHit ? lbHit.vat_rate : mem ? mem.vat_rate : l.vat_rate ?? defaultVat,
                 line_before_tax: 0,
                 line_vat: 0,
                 line_total: 0,
-                commission_type: 'percent',
-                commission_value: 0,
+                commission_type: lbHit?.commission_type || 'percent',
+                commission_value: lbHit?.commission_value || 0,
                 commission_amount: 0,
                 outsource_paid: 0,
-                warranty: ''
+                warranty: lbHit?.warranty || ''
               };
             });
             setForm((f: any) => ({ ...f, items: [...f.items, ...rows] }));
@@ -1813,6 +1891,123 @@ function RepairOrderWorkspaceModal({
           </div>
         </Modal>
       )}
+    </Modal>
+  );
+}
+
+function MultiLaborPickerModal({
+  laborList,
+  onClose,
+  onPick
+}: {
+  laborList: LaborService[];
+  onClose: () => void;
+  onPick: (selected: LaborService[]) => void;
+}) {
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('');
+  const [pickedIds, setPickedIds] = useState<number[]>([]);
+
+  const categories = useMemo(
+    () => Array.from(new Set(laborList.map((l) => l.category).filter(Boolean))),
+    [laborList]
+  );
+
+  const filtered = useMemo(() => {
+    return laborList.filter((l) => {
+      if (cat && l.category !== cat) return false;
+      return matchesSearch(`${l.code} ${l.name} ${l.category}`, q);
+    });
+  }, [laborList, cat, q]);
+
+  const toggle = (id: number) => {
+    setPickedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  return (
+    <Modal
+      title="Chọn nhanh nhiều hạng mục từ Bảng Nhân công"
+      onClose={onClose}
+      width="max-w-4xl"
+      footer={
+        <div className="flex w-full items-center justify-between">
+          <span className="text-xs font-semibold text-blue-700">Đã chọn: {pickedIds.length} hạng mục</span>
+          <div className="flex gap-2">
+            <button className="btn-outline" onClick={onClose}>
+              Hủy
+            </button>
+            <button
+              disabled={!pickedIds.length}
+              className="btn-primary"
+              onClick={() => {
+                const selected = laborList.filter((l) => pickedIds.includes(l.id));
+                onPick(selected);
+                onClose();
+              }}
+            >
+              Đưa {pickedIds.length} nhân công vào Báo giá
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="p-4 space-y-3">
+        <div className="flex gap-2">
+          <SearchBox value={q} onChange={setQ} placeholder="Tìm mã hoặc tên nhân công..." className="flex-1" />
+          <select className="input w-52" value={cat} onChange={(e) => setCat(e.target.value)}>
+            <option value="">Tất cả nhóm</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="max-h-96 overflow-auto rounded border">
+          <table className="table-base text-xs">
+            <thead className="sticky top-0 z-10">
+              <tr>
+                <th className="w-10 text-center">Chọn</th>
+                <th className="w-24">Mã CV</th>
+                <th>Tên nhân công / dịch vụ</th>
+                <th className="w-36">Nhóm</th>
+                <th className="w-16 text-center">ĐVT</th>
+                <th className="w-28 text-right">Đơn giá</th>
+                <th className="w-16 text-center">VAT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((lb) => {
+                const checked = pickedIds.includes(lb.id);
+                return (
+                  <tr
+                    key={lb.id}
+                    className={`cursor-pointer ${checked ? 'bg-blue-50' : ''}`}
+                    onClick={() => toggle(lb.id)}
+                  >
+                    <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={checked} onChange={() => toggle(lb.id)} />
+                    </td>
+                    <td className="font-mono font-bold text-blue-700">{lb.code}</td>
+                    <td className="font-semibold text-slate-800">{lb.name}</td>
+                    <td className="text-slate-500">{lb.category}</td>
+                    <td className="text-center">{lb.unit}</td>
+                    <td className="text-right font-bold">{formatCurrency(lb.price)}</td>
+                    <td className="text-center">{lb.vat_rate}%</td>
+                  </tr>
+                );
+              })}
+              {!filtered.length && (
+                <tr>
+                  <td colSpan={7}>
+                    <EmptyState text="Không tìm thấy nhân công phù hợp" />
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </Modal>
   );
 }

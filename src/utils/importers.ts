@@ -562,3 +562,181 @@ export function parseVehicleClipboardText(text: string): ParsedVehicleExcelRow[]
   const matrix = lines.map((l) => (l.includes('\t') ? l.split('\t') : l.split(/\s{2,}|;/)));
   return parseVehicleMatrix(matrix);
 }
+
+// ============================================================
+// Smart Excel / Clipboard Parser for Labor Services Catalog (Bảng giá Nhân công)
+// ============================================================
+
+export interface ParsedLaborExcelRow {
+  id?: number | null;
+  code: string;
+  name: string;
+  category: string;
+  unit: string;
+  price: number;
+  vat_rate: number;
+  commission_type: 'percent' | 'fixed';
+  commission_value: number;
+  warranty: string;
+  notes: string;
+  action: 'upsert' | 'delete';
+}
+
+function parseLaborMatrix(matrix: any[][], defaultVat = 8): ParsedLaborExcelRow[] {
+  if (!matrix.length) return [];
+
+  const kws = ['nhân công', 'công việc', 'dịch vụ', 'hạng mục', 'tên', 'mã', 'đơn giá', 'tiền công', 'đvt', 'nhóm', 'vat', 'bảo hành'];
+  let headerIdx = -1;
+  let bestScore = 0;
+  for (let i = 0; i < Math.min(12, matrix.length); i++) {
+    const row = (matrix[i] || []).map((c) => String(c ?? '').trim().toLowerCase());
+    let score = 0;
+    for (const cell of row) {
+      if (cell && kws.some((k) => cell.includes(k))) score++;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      headerIdx = i;
+    }
+  }
+
+  const hasHeader = bestScore >= 2 && headerIdx >= 0;
+  const headers = hasHeader ? (matrix[headerIdx] || []).map((c) => String(c ?? '').trim().toLowerCase()) : [];
+
+  const findCol = (patterns: RegExp[], exclude?: RegExp): number => {
+    for (const p of patterns) {
+      const idx = headers.findIndex((h) => p.test(h) && (!exclude || !exclude.test(h)));
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  };
+
+  let idCol = -1;
+  let codeCol = -1;
+  let nameCol = -1;
+  let catCol = -1;
+  let unitCol = -1;
+  let priceCol = -1;
+  let vatCol = -1;
+  let comTypeCol = -1;
+  let comValCol = -1;
+  let warrantyCol = -1;
+  let notesCol = -1;
+  let actionCol = -1;
+
+  if (hasHeader) {
+    idCol = findCol([/^id$/i, /^id\s*nc$/i]);
+    codeCol = findCol([/mã\s*cv|mã\s*nc|mã\s*công|mã\s*dv|^mã$/i]);
+    nameCol = findCol([/tên\s*nhân\s*công|tên\s*công\s*việc|tên\s*dịch\s*vụ|hạng\s*mục|nội\s*dung|^tên$/i]);
+    catCol = findCol([/nhóm|danh\s*mục|phân\s*loại|bộ\s*phận/i], /loại\s*hh|loại\s*hoa\s*hồng/i);
+    unitCol = findCol([/đvt|đơn\s*vị/i]);
+    priceCol = findCol([/đơn\s*giá|tiền\s*công|giá\s*công|^giá$/i]);
+    vatCol = findCol([/vat|thuế/i]);
+    comTypeCol = findCol([/loại\s*hh|hình\s*thức\s*hh|loại\s*hoa\s*hồng/i]);
+    comValCol = findCol([/hoa\s*hồng|mức\s*hh|%.*thợ|công\s*thợ/i], /loại/i);
+    warrantyCol = findCol([/bảo\s*hành/i]);
+    notesCol = findCol([/ghi\s*chú|note/i]);
+    actionCol = findCol([/thao\s*tác|hành\s*động|action|^xóa$/i]);
+  }
+
+  const startRow = hasHeader ? headerIdx + 1 : 0;
+  const out: ParsedLaborExcelRow[] = [];
+
+  for (let r = startRow; r < matrix.length; r++) {
+    const row = matrix[r] || [];
+    if (row.every((c) => String(c ?? '').trim() === '')) continue;
+
+    if (hasHeader && nameCol >= 0) {
+      const name = String(row[nameCol] ?? '').trim();
+      const code = codeCol >= 0 ? String(row[codeCol] ?? '').trim().toUpperCase() : '';
+      if (!name && !code) continue;
+      const rawId = idCol >= 0 ? Number(String(row[idCol] ?? '').trim()) : 0;
+      const rawComType = comTypeCol >= 0 ? String(row[comTypeCol] ?? '').toLowerCase() : '';
+      const rawComVal = comValCol >= 0 ? parseVnNumber(row[comValCol]) : 0;
+      const isFixed = /khoán|vnđ|vnd|tiền|fixed/i.test(rawComType) || rawComVal > 100;
+
+      out.push({
+        id: rawId > 0 ? rawId : null,
+        code,
+        name,
+        category: catCol >= 0 ? String(row[catCol] ?? '').trim() || 'Nhân công chung' : 'Nhân công chung',
+        unit: unitCol >= 0 ? String(row[unitCol] ?? '').trim() || 'Lần' : 'Lần',
+        price: priceCol >= 0 ? parseVnNumber(row[priceCol]) : 0,
+        vat_rate: vatCol >= 0 && String(row[vatCol] ?? '').trim() !== '' ? parseVatString(row[vatCol], defaultVat) : defaultVat,
+        commission_type: isFixed ? 'fixed' : 'percent',
+        commission_value: rawComVal,
+        warranty: warrantyCol >= 0 ? String(row[warrantyCol] ?? '').trim() : '',
+        notes: notesCol >= 0 ? String(row[notesCol] ?? '').trim() : '',
+        action: actionCol >= 0 ? parseVehicleAction(row[actionCol]) : 'upsert'
+      });
+    } else {
+      // Headerless paste: [Mã?, Tên công việc, ĐVT?, Đơn giá, VAT?] or [Tên công việc, Đơn giá]
+      const cols = row.map((c) => String(c ?? '').trim());
+      if (cols.length >= 3 && /^\d{1,3}$/.test(cols[0])) cols.shift();
+      if (cols.length >= 4) {
+        out.push({
+          id: null,
+          code: cols[0].toUpperCase(),
+          name: cols[1],
+          category: 'Nhân công chung',
+          unit: cols[2] || 'Lần',
+          price: parseVnNumber(cols[3]),
+          vat_rate: cols[4] ? parseVatString(cols[4], defaultVat) : defaultVat,
+          commission_type: 'percent',
+          commission_value: 0,
+          warranty: cols[5] || '',
+          notes: '',
+          action: 'upsert'
+        });
+      } else if (cols.length === 3) {
+        out.push({
+          id: null,
+          code: '',
+          name: cols[0],
+          category: 'Nhân công chung',
+          unit: cols[1] || 'Lần',
+          price: parseVnNumber(cols[2]),
+          vat_rate: defaultVat,
+          commission_type: 'percent',
+          commission_value: 0,
+          warranty: '',
+          notes: '',
+          action: 'upsert'
+        });
+      } else if (cols.length === 2) {
+        out.push({
+          id: null,
+          code: '',
+          name: cols[0],
+          category: 'Nhân công chung',
+          unit: 'Lần',
+          price: parseVnNumber(cols[1]),
+          vat_rate: defaultVat,
+          commission_type: 'percent',
+          commission_value: 0,
+          warranty: '',
+          notes: '',
+          action: 'upsert'
+        });
+      }
+    }
+  }
+
+  return out.filter((x) => x.name || x.code);
+}
+
+export function parseLaborExcelBuffer(buffer: ArrayBuffer, defaultVat = 8): ParsedLaborExcelRow[] {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const matrix: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  return parseLaborMatrix(matrix, defaultVat);
+}
+
+export function parseLaborClipboardText(text: string, defaultVat = 8): ParsedLaborExcelRow[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const matrix = lines.map((l) => (l.includes('\t') ? l.split('\t') : l.split(/\s{2,}|;/)));
+  return parseLaborMatrix(matrix, defaultVat);
+}

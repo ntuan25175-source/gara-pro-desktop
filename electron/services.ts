@@ -89,6 +89,9 @@ function rememberVat(name: string, vatRate: number, itemType: string, price = 0)
        updated_at = excluded.updated_at`,
     [key, name.trim(), itemType, vatRate, price, nowStamp()]
   );
+  if (itemType === 'labor') {
+    run('UPDATE labor_services SET vat_rate = ? WHERE LOWER(name) = LOWER(?)', [vatRate, name.trim()]);
+  }
 }
 
 export function deleteVatMemory(nameKey: string) {
@@ -574,6 +577,164 @@ export function getVehicleHistory(vehicleId: number) {
 
 export function listTechnicians() {
   return all<any>('SELECT * FROM technicians ORDER BY status, name');
+}
+
+// ============================================================
+// Labor Services Catalog (Bảng giá Nhân công / Dịch vụ)
+// ============================================================
+
+export function listLaborServices(search = '', category = '') {
+  const where: string[] = [];
+  const params: any[] = [];
+  if (category) {
+    where.push('category = ?');
+    params.push(category);
+  }
+  if (search.trim()) {
+    const q = `%${search.trim()}%`;
+    where.push('(code LIKE ? OR name LIKE ? OR category LIKE ? OR notes LIKE ?)');
+    params.push(q, q, q, q);
+  }
+  return all<any>(
+    `SELECT * FROM labor_services ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY category, id`,
+    params
+  );
+}
+
+export function saveLaborService(data: any) {
+  if (!data.name?.trim()) throw new Error('Vui lòng nhập tên công việc / nhân công');
+  let code = String(data.code || '').trim().toUpperCase();
+  if (!code) code = nextSimpleCode('labor_services', 'NC');
+  const dup = get<any>('SELECT id FROM labor_services WHERE UPPER(code) = UPPER(?)', [code]);
+  if (dup && dup.id !== data.id) throw new Error(`Mã nhân công "${code}" đã tồn tại`);
+
+  const fields = [
+    code,
+    data.name.trim(),
+    String(data.category || 'Nhân công chung').trim() || 'Nhân công chung',
+    String(data.unit || 'Lần').trim() || 'Lần',
+    roundMoney(Number(data.price || 0)),
+    Number(data.vat_rate ?? 8),
+    data.commission_type === 'fixed' ? 'fixed' : 'percent',
+    Number(data.commission_value || 0),
+    String(data.warranty || '').trim(),
+    String(data.notes || '').trim()
+  ];
+
+  let savedId = data.id;
+  if (data.id) {
+    run(
+      `UPDATE labor_services SET code=?, name=?, category=?, unit=?, price=?, vat_rate=?, commission_type=?, commission_value=?, warranty=?, notes=? WHERE id=?`,
+      [...fields, data.id]
+    );
+  } else {
+    const { lastId } = run(
+      `INSERT INTO labor_services(code, name, category, unit, price, vat_rate, commission_type, commission_value, warranty, notes)
+       VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      fields
+    );
+    savedId = lastId;
+  }
+  rememberVat(fields[1] as string, fields[5] as number, 'labor', fields[4] as number);
+  return savedId;
+}
+
+export function deleteLaborService(id: number) {
+  run('DELETE FROM labor_services WHERE id = ?', [id]);
+  return true;
+}
+
+export function bulkDeleteLaborServices(ids: number[]) {
+  const clean = Array.from(new Set((ids || []).map((x) => Number(x)).filter(Boolean)));
+  let deleted = 0;
+  transaction(() => {
+    for (const id of clean) {
+      const { changes } = run('DELETE FROM labor_services WHERE id = ?', [id]);
+      deleted += changes;
+    }
+  });
+  return { deleted };
+}
+
+export function bulkUpdateLaborServices(rows: any[]) {
+  let created = 0;
+  let updated = 0;
+  transaction(() => {
+    for (const r of rows || []) {
+      if (!String(r.name || '').trim()) continue;
+      if (r.id) {
+        saveLaborService(r);
+        updated++;
+      } else {
+        saveLaborService(r);
+        created++;
+      }
+    }
+  });
+  return { created, updated };
+}
+
+export function bulkSyncLaborServices(rows: any[]) {
+  let created = 0;
+  let updated = 0;
+  let deleted = 0;
+  transaction(() => {
+    for (const r of rows || []) {
+      const code = String(r.code || '').trim().toUpperCase();
+      const name = String(r.name || '').trim();
+      const action = String(r.action || 'upsert').toLowerCase();
+
+      const byId = r.id ? get<any>('SELECT * FROM labor_services WHERE id = ?', [Number(r.id)]) : null;
+      const byCode = !byId && code ? get<any>('SELECT * FROM labor_services WHERE UPPER(code) = UPPER(?)', [code]) : null;
+      const byName = !byId && !byCode && name ? get<any>('SELECT * FROM labor_services WHERE LOWER(name) = LOWER(?)', [name]) : null;
+      const existing = byId || byCode || byName;
+
+      if (action === 'delete') {
+        if (existing) {
+          run('DELETE FROM labor_services WHERE id = ?', [existing.id]);
+          deleted++;
+        }
+        continue;
+      }
+
+      if (!name && !existing) continue;
+
+      if (existing) {
+        saveLaborService({
+          id: existing.id,
+          code: code || existing.code,
+          name: name || existing.name,
+          category: String(r.category || '').trim() || existing.category,
+          unit: String(r.unit || '').trim() || existing.unit,
+          price: r.price !== undefined && r.price !== '' ? Number(r.price) : existing.price,
+          vat_rate: r.vat_rate !== undefined && r.vat_rate !== '' ? Number(r.vat_rate) : existing.vat_rate,
+          commission_type: r.commission_type || existing.commission_type,
+          commission_value:
+            r.commission_value !== undefined && r.commission_value !== ''
+              ? Number(r.commission_value)
+              : existing.commission_value,
+          warranty: r.warranty !== undefined && String(r.warranty).trim() !== '' ? String(r.warranty).trim() : existing.warranty,
+          notes: r.notes !== undefined && String(r.notes).trim() !== '' ? String(r.notes).trim() : existing.notes
+        });
+        updated++;
+      } else {
+        saveLaborService({
+          code,
+          name,
+          category: String(r.category || 'Nhân công chung').trim() || 'Nhân công chung',
+          unit: String(r.unit || 'Lần').trim() || 'Lần',
+          price: Number(r.price || 0),
+          vat_rate: Number(r.vat_rate ?? 8),
+          commission_type: r.commission_type === 'fixed' ? 'fixed' : 'percent',
+          commission_value: Number(r.commission_value || 0),
+          warranty: String(r.warranty || '').trim(),
+          notes: String(r.notes || '').trim()
+        });
+        created++;
+      }
+    }
+  });
+  return { created, updated, deleted };
 }
 
 export function saveTechnician(data: any) {
