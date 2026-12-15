@@ -98,6 +98,7 @@ export function RepairOrdersPage({
   const [parts, setParts] = useState<InventoryItem[]>([]);
   const [techs, setTechs] = useState<Technician[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vatMemory, setVatMemory] = useState<Record<string, { vat_rate: number; last_price: number; item_type: string }>>({});
 
   const [editingRo, setEditingRo] = useState<any | null>(null);
@@ -113,15 +114,17 @@ export function RepairOrdersPage({
   const suppressClickRef = React.useRef(false);
 
   const loadMeta = async () => {
-    const [p, t, s, mem] = await Promise.all([
+    const [p, t, s, v, mem] = await Promise.all([
       api<InventoryItem[]>('listInventory', '', ''),
       api<Technician[]>('listTechnicians'),
       api<Supplier[]>('listSuppliers', ''),
+      api<Vehicle[]>('listVehicles', ''),
       api<any>('getVatMemory')
     ]);
     setParts(p);
     setTechs(t);
     setSuppliers(s);
+    setVehicles(v);
     setVatMemory(mem);
   };
 
@@ -627,6 +630,7 @@ export function RepairOrdersPage({
           parts={parts}
           techs={techs}
           suppliers={suppliers}
+          vehicles={vehicles}
           vatMemory={vatMemory}
           profile={profile}
           onClose={() => {
@@ -747,6 +751,7 @@ function RepairOrderWorkspaceModal({
   parts,
   techs,
   suppliers,
+  vehicles,
   vatMemory,
   profile,
   onClose,
@@ -757,6 +762,7 @@ function RepairOrderWorkspaceModal({
   parts: InventoryItem[];
   techs: Technician[];
   suppliers: Supplier[];
+  vehicles: Vehicle[];
   vatMemory: Record<string, { vat_rate: number; last_price: number; item_type: string }>;
   profile: GarageProfile;
   onClose: () => void;
@@ -788,30 +794,58 @@ function RepairOrderWorkspaceModal({
     });
   }, [initial]);
 
+  const applySelectedVehicle = (found: any) => {
+    setForm((f: any) => ({
+      ...f,
+      plate: found.plate,
+      vehicle_id: found.id,
+      customer_id: found.customer_id,
+      customer_name: found.customer_name || f.customer_name,
+      customer_phone: found.customer_phone ?? f.customer_phone,
+      customer_address: found.customer_address ?? f.customer_address,
+      customer_tax_code: found.customer_tax_code ?? f.customer_tax_code,
+      customer_type: found.customer_type || f.customer_type,
+      brand: found.brand || '',
+      model: found.model || '',
+      year: found.year || '',
+      color: found.color || '',
+      vin: found.vin || '',
+      engine_no: found.engine_no || '',
+      odo_in: f.odo_in || found.last_odo || 0
+    }));
+    notify(`Đã chọn xe ${found.plate} — Chủ xe: "${found.customer_name}"`);
+  };
+
+  const vehicleOptions = useMemo(
+    () =>
+      vehicles.map((v: any) => ({
+        value: v.id,
+        label: v.plate,
+        sub: `${[v.brand, v.model, v.year].filter(Boolean).join(' ') || 'Xe khách'} • Chủ xe: ${v.customer_name || ''} ${
+          v.customer_phone ? '(' + v.customer_phone + ')' : ''
+        }`,
+        right: `${v.last_odo ? 'ODO ' + formatNumber(v.last_odo, 0) + ' km' : ''}${v.ro_count ? ' • ' + v.ro_count + ' lần SC' : ''}`,
+        data: v
+      })),
+    [vehicles]
+  );
+
   const handlePlateLookup = async (plateRaw: string) => {
-    const clean = plateRaw.trim().toUpperCase();
+    const clean = plateRaw.toUpperCase();
     setForm((f: any) => ({ ...f, plate: clean }));
-    if (clean.length < 5 || form.id) return;
+    const compact = clean.replace(/[.\-\s]/g, '');
+    if (compact.length < 5 || form.id) {
+      if (!form.id) setForm((f: any) => ({ ...f, vehicle_id: null }));
+      return;
+    }
+    const localHit = vehicles.find((v) => v.plate.replace(/[.\-\s]/g, '').toUpperCase() === compact);
+    if (localHit) {
+      applySelectedVehicle(localHit);
+      return;
+    }
     const found = await api<any>('findVehicleByPlate', clean);
     if (found) {
-      setForm((f: any) => ({
-        ...f,
-        vehicle_id: found.id,
-        customer_id: found.customer_id,
-        customer_name: found.customer_name,
-        customer_phone: found.customer_phone,
-        customer_address: found.customer_address,
-        customer_tax_code: found.customer_tax_code,
-        customer_type: found.customer_type,
-        brand: found.brand,
-        model: found.model,
-        year: found.year,
-        color: found.color,
-        vin: found.vin,
-        engine_no: found.engine_no,
-        odo_in: f.odo_in || found.last_odo || 0
-      }));
-      notify(`Đã tự động nhận diện xe cũ ${found.plate} của khách "${found.customer_name}"!`);
+      applySelectedVehicle(found);
     } else {
       setForm((f: any) => ({ ...f, vehicle_id: null }));
     }
@@ -1056,13 +1090,15 @@ function RepairOrderWorkspaceModal({
           {activeTab === 'reception' && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 rounded-lg border border-blue-100 bg-blue-50/40 p-4 md:grid-cols-4">
-                <Field label="Biển số xe (*) — Gõ tự tra xe cũ">
-                  <input
+                <Field label="Biển số xe (*) — Gõ tự gợi ý biển số">
+                  <AutocompleteInput
                     autoFocus={!form.id}
                     className="input font-mono text-base font-extrabold uppercase text-blue-900"
-                    placeholder="VD: 30H-123.45"
+                    placeholder="Gõ biển số, tên khách, dòng xe..."
                     value={form.plate || ''}
-                    onChange={(e) => handlePlateLookup(e.target.value)}
+                    options={vehicleOptions}
+                    onChange={(val) => handlePlateLookup(val)}
+                    onPick={(opt) => applySelectedVehicle(opt.data)}
                   />
                 </Field>
                 <Field label="Tên khách hàng / Công ty (*)">

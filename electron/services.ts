@@ -208,16 +208,30 @@ export function deleteCustomer(id: number) {
 }
 
 export function listVehicles(search = '') {
-  const s = `%${search.trim()}%`;
+  const trimmed = search.trim();
+  const s = `%${trimmed}%`;
+  const whereSql = trimmed
+    ? `WHERE REPLACE(REPLACE(v.plate,'.',''),'-','') LIKE REPLACE(REPLACE(?,'.',''),'-','')
+          OR v.brand LIKE ? OR v.model LIKE ? OR v.vin LIKE ? OR c.name LIKE ? OR c.phone LIKE ?`
+    : '';
+  const params = trimmed ? [s, s, s, s, s, s] : [];
   return all<any>(
-    `SELECT v.*, c.name AS customer_name, c.phone AS customer_phone,
-       (SELECT COUNT(*) FROM repair_orders r WHERE r.vehicle_id = v.id AND r.status != 'cancelled') AS ro_count,
-       (SELECT MAX(received_at) FROM repair_orders r WHERE r.vehicle_id = v.id) AS last_visit
-     FROM vehicles v JOIN customers c ON c.id = v.customer_id
-     WHERE REPLACE(REPLACE(v.plate,'.',''),'-','') LIKE REPLACE(REPLACE(?,'.',''),'-','')
-        OR v.brand LIKE ? OR v.model LIKE ? OR v.vin LIKE ? OR c.name LIKE ? OR c.phone LIKE ?
+    `WITH ro_agg AS (
+       SELECT vehicle_id,
+              SUM(CASE WHEN status != 'cancelled' THEN 1 ELSE 0 END) AS ro_count,
+              MAX(received_at) AS last_visit
+       FROM repair_orders GROUP BY vehicle_id
+     )
+     SELECT v.*, c.name AS customer_name, c.phone AS customer_phone,
+            c.address AS customer_address, c.tax_code AS customer_tax_code, c.type AS customer_type,
+            COALESCE(ro_agg.ro_count, 0) AS ro_count,
+            ro_agg.last_visit
+     FROM vehicles v
+     JOIN customers c ON c.id = v.customer_id
+     LEFT JOIN ro_agg ON ro_agg.vehicle_id = v.id
+     ${whereSql}
      ORDER BY v.id DESC`,
-    [s, s, s, s, s, s]
+    params
   );
 }
 

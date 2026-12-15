@@ -378,8 +378,12 @@ export function Combobox({
   const filtered = useMemo(() => {
     const k = q.trim().toLowerCase();
     if (!k) return options.slice(0, 200);
+    const kCompact = k.replace(/[.\-\s]/g, '');
     return options
-      .filter((o) => (o.label + ' ' + (o.sub || '')).toLowerCase().includes(k))
+      .filter((o) => {
+        const hay = (o.label + ' ' + (o.sub || '')).toLowerCase();
+        return hay.includes(k) || (kCompact.length > 0 && hay.replace(/[.\-\s]/g, '').includes(kCompact));
+      })
       .slice(0, 200);
   }, [q, options]);
 
@@ -509,7 +513,9 @@ export function AutocompleteInput({
   onPick,
   options,
   placeholder,
-  className = 'input-sm'
+  className = 'input-sm',
+  autoFocus,
+  disabled
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -517,6 +523,8 @@ export function AutocompleteInput({
   options: ComboOption[];
   placeholder?: string;
   className?: string;
+  autoFocus?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -529,7 +537,14 @@ export function AutocompleteInput({
     if (!k) return options.slice(0, 40);
     const words = k.split(/\s+/);
     return options
-      .filter((o) => words.every((w) => (o.label + ' ' + (o.sub || '')).toLowerCase().includes(w)))
+      .filter((o) => {
+        const hay = (o.label + ' ' + (o.sub || '')).toLowerCase();
+        const hayCompact = hay.replace(/[.\-\s]/g, '');
+        return words.every((w) => {
+          const wCompact = w.replace(/[.\-\s]/g, '');
+          return hay.includes(w) || (wCompact.length > 0 && hayCompact.includes(wCompact));
+        });
+      })
       .slice(0, 40);
   }, [value, options]);
 
@@ -548,6 +563,8 @@ export function AutocompleteInput({
   return (
     <div ref={ref} className="relative">
       <input
+        autoFocus={autoFocus}
+        disabled={disabled}
         className={className}
         value={value}
         placeholder={placeholder}

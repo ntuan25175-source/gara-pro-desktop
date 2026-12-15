@@ -3,6 +3,7 @@ import { Users, Car, Plus, Edit3, Trash2, History, Printer, Wrench, Building2, U
 import { api } from '../api';
 import { Customer, GarageProfile, Vehicle } from '../types';
 import {
+  AutocompleteInput,
   Combobox,
   EmptyState,
   Field,
@@ -300,6 +301,7 @@ export function CustomersVehiclesPage({
         <VehicleEditorModal
           vehicle={editingVehicle}
           customers={customers}
+          existingVehicles={vehicles}
           onClose={() => setEditingVehicle(null)}
           onSaved={() => {
             setEditingVehicle(null);
@@ -424,11 +426,13 @@ function CustomerEditorModal({
 function VehicleEditorModal({
   vehicle,
   customers,
+  existingVehicles,
   onClose,
   onSaved
 }: {
   vehicle: Partial<Vehicle>;
   customers: Customer[];
+  existingVehicles: Vehicle[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -470,8 +474,25 @@ function VehicleEditorModal({
             onChange={(val) => setForm({ ...form, customer_id: val })}
           />
         </Field>
-        <Field label="Biển số xe (*)">
-          <input autoFocus className="input font-mono font-bold uppercase" value={form.plate || ''} onChange={(e) => setForm({ ...form, plate: e.target.value.toUpperCase() })} placeholder="VD: 30H-123.45" />
+        <Field label="Biển số xe (*) — Gõ tự gợi ý xe đã có">
+          <AutocompleteInput
+            autoFocus
+            className="input font-mono font-bold uppercase"
+            value={form.plate || ''}
+            placeholder="VD: 30H-123.45"
+            options={existingVehicles.map((v) => ({
+              value: v.id,
+              label: v.plate,
+              sub: `${[v.brand, v.model, v.year].filter(Boolean).join(' ')} • Chủ xe: ${v.customer_name || ''}`,
+              right: 'Đã có hồ sơ',
+              data: v
+            }))}
+            onChange={(val) => setForm({ ...form, plate: val.toUpperCase() })}
+            onPick={(opt) => {
+              setForm({ ...opt.data });
+              notify(`Đã nạp hồ sơ xe ${opt.data.plate} để cập nhật`);
+            }}
+          />
         </Field>
         <Field label="Số Km (ODO) hiện tại">
           <NumberInput decimals={0} value={form.last_odo || 0} onChange={(v) => setForm({ ...form, last_odo: v })} />
