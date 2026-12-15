@@ -2,7 +2,18 @@
 
 Phần mềm quản lý Gara ô tô chạy **100% Offline trên Windows**, tích hợp cơ chế **Cài đặt & Tự động cập nhật phần mềm từ xa qua GitHub Releases**.
 
-## 📥 Link Tải Bộ Cài Đặt `.exe` Cho Máy Tính Gara
+## 📥 Cài Đặt Nhanh Từ Xa Trên Mọi Máy Windows (3 Cách)
+
+### Cách 1: Chạy 1 dòng lệnh duy nhất trong PowerShell (Không cần mở trình duyệt)
+Mở **Windows PowerShell** trên máy tính tại Gara, copy – dán dòng lệnh dưới đây và nhấn **Enter** (tự động tải bản `.exe` mới nhất, cài đặt và tạo icon ngoài Desktop):
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/ntuan25175-source/gara-pro-desktop/main/install.ps1 | iex
+```
+
+### Cách 2: Chạy file Script `.bat` tự động 1 chạm
+Tải file [`CaiDat_CapNhat_GaraPro_Tu_GitHub.bat`](https://github.com/ntuan25175-source/gara-pro-desktop/releases/latest/download/CaiDat_CapNhat_GaraPro_Tu_GitHub.bat) gửi qua Zalo/USB cho máy Gara → Nhấp đúp chuột là máy tự tải bản mới nhất từ GitHub về cài đặt.
+
+### Cách 3: Tải trực tiếp file Bộ cài `.exe`
 * Tải bản cài đặt mới nhất tại: **[Tải GaraPro-CaiDat.exe (GitHub Releases)](https://github.com/ntuan25175-source/gara-pro-desktop/releases/latest)**
 * Nhấp đúp file `GaraPro-CaiDat-x.x.x.exe` để tự động cài đặt và tạo biểu tượng **GaraPro - Quan Ly Gara O To** ngoài màn hình Desktop.
 
