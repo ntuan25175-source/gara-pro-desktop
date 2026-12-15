@@ -1,21 +1,14 @@
 # GaraPro Desktop — Phần mềm Quản lý Gara Sửa chữa Ô tô (.exe)
 
-Phần mềm quản lý Gara ô tô chạy **100% Offline trên Windows**, tích hợp cơ chế **Cài đặt & Tự động cập nhật phần mềm từ xa qua GitHub Releases**.
+Phần mềm quản lý Gara ô tô chạy **100% Offline trên Windows**, tích hợp cơ chế **Cài đặt & Bảo trì cập nhật từ xa qua GitHub Releases** (Tương thích an toàn với Kaspersky & Windows Defender).
 
-## 📥 Cài Đặt Nhanh Từ Xa Trên Mọi Máy Windows (3 Cách)
+## 📥 Trang Tải & Cài Đặt Từ Xa (Chuẩn An Toàn Trình Duyệt)
+* **Trang cổng tải phần mềm chính thức (Tự nhận diện phiên bản mới nhất):**
+  👉 **https://ntuan25175-source.github.io/gara-pro-desktop/**
+* **Link tải thẳng bộ cài `.exe` phiên bản mới nhất (Luôn tự trỏ tới bản mới nhất):**
+  👉 **https://github.com/ntuan25175-source/gara-pro-desktop/releases/latest/download/GaraPro-CaiDat.exe**
 
-### Cách 1: Chạy 1 dòng lệnh duy nhất trong PowerShell (Không cần mở trình duyệt)
-Mở **Windows PowerShell** trên máy tính tại Gara, copy – dán dòng lệnh dưới đây và nhấn **Enter** (tự động tải bản `.exe` mới nhất, cài đặt và tạo icon ngoài Desktop):
-```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm https://raw.githubusercontent.com/ntuan25175-source/gara-pro-desktop/main/install.ps1 | iex
-```
-
-### Cách 2: Chạy file Script `.bat` tự động 1 chạm
-Tải file [`CaiDat_CapNhat_GaraPro_Tu_GitHub.bat`](https://github.com/ntuan25175-source/gara-pro-desktop/releases/latest/download/CaiDat_CapNhat_GaraPro_Tu_GitHub.bat) gửi qua Zalo/USB cho máy Gara → Nhấp đúp chuột là máy tự tải bản mới nhất từ GitHub về cài đặt.
-
-### Cách 3: Tải trực tiếp file Bộ cài `.exe`
-* Tải bản cài đặt mới nhất tại: **[Tải GaraPro-CaiDat.exe (GitHub Releases)](https://github.com/ntuan25175-source/gara-pro-desktop/releases/latest)**
-* Nhấp đúp file `GaraPro-CaiDat-x.x.x.exe` để tự động cài đặt và tạo biểu tượng **GaraPro - Quan Ly Gara O To** ngoài màn hình Desktop.
+*(Chỉ cần mở link trên bằng Chrome/Edge trên máy tính Gara để tải file `GaraPro-CaiDat.exe` vào thư mục `Downloads` và nhấp đúp cài đặt — tạo biểu tượng ngoài màn hình Desktop, hoàn toàn không dùng script ngầm nên không bao giờ bị phần mềm diệt virus Kaspersky chặn nhầm).*
 
 ---
 
@@ -35,11 +28,3 @@ Tải file [`CaiDat_CapNhat_GaraPro_Tu_GitHub.bat`](https://github.com/ntuan2517
    * Xuất PDF / Excel hoặc in trực tiếp **Biên bản đối chiếu công nợ** theo kỳ kèm mã QR ngân hàng.
 5. **Tùy chỉnh Thông tin Gara & Tải lên Mẫu Phiếu In**
    * Tải Logo, Banner, mã QR ngân hàng; chỉnh sửa trực quan hoặc tải mẫu phiếu `.html` / `.json` riêng cho 8 loại chứng từ.
-
----
-
-## 🔄 Hướng dẫn Bảo trì & Cập nhật Phần mềm Từ Xa
-Khi bạn sửa code hoặc nâng cấp tính năng và muốn cập nhật cho các máy Gara ở xa:
-1. Tăng số `"version"` trong `package.json` (ví dụ từ `"1.0.0"` lên `"1.0.1"`).
-2. Đẩy code và tạo tag phát hành (ví dụ `git tag v1.0.1 && git push origin main --tags`), hoặc vào mục **Actions → Build & Publish GaraPro Windows .exe → Run workflow** ngay trên web GitHub để máy chủ GitHub tự đóng gói file `.exe` mới lên Releases.
-3. Trên máy tính tại Gara: vào mục **Cài đặt Gara & Mẫu in → Tab 4. Sao lưu & Cập nhật từ xa (GitHub)** → bấm **Kiểm tra bản cập nhật** → bấm **Tải về & Tự động nâng cấp ngay** (dữ liệu SQLite của Gara được giữ nguyên 100%).

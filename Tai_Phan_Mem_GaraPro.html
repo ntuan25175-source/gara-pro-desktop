@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tải Phần Mềm GaraPro - Quản Lý Gara Sửa Chữa Ô Tô</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #0f172a;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: #ffffff;
+      max-width: 640px;
+      width: 100%;
+      border-radius: 16px;
+      padding: 36px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
+    }
+    .badge {
+      display: inline-block;
+      background: #dbeafe;
+      color: #1d4ed8;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 26px; color: #0f172a; margin-bottom: 8px; }
+    .sub { color: #475569; font-size: 14.5px; line-height: 1.5; margin-bottom: 24px; }
+    .box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 22px;
+    }
+    .ver { font-size: 16px; font-weight: 700; color: #0f172a; }
+    .meta { font-size: 13px; color: #64748b; margin-top: 4px; }
+    .btn {
+      display: block;
+      width: 100%;
+      text-align: center;
+      background: #16a34a;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 16px;
+      padding: 15px 20px;
+      border-radius: 10px;
+      transition: background 0.15s;
+    }
+    .btn:hover { background: #15803d; }
+    .steps { margin-top: 22px; font-size: 13.5px; color: #334155; line-height: 1.7; }
+    .steps b { color: #0f172a; }
+    .footer { margin-top: 20px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; display: flex; justify-content: space-between; }
+    .footer a { color: #2563eb; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">PHẦN MỀM WINDOWS (.EXE) • CHẠY 100% OFFLINE</span>
+    <h1>GaraPro – Quản Lý Gara Sửa Chữa Ô Tô</h1>
+    <p class="sub">
+      Hệ thống quản lý Lệnh sửa chữa, Tiến độ xưởng kéo-thả, Báo giá – Nghiệm thu – Quyết toán (Thuế VAT 8%/10% tự nhớ), Xuất – Nhập – Tồn – Kiểm kê kho, Đối chiếu Công nợ Khách hàng &amp; Nhà cung cấp.
+    </p>
+
+    <div class="box">
+      <div class="ver" id="verText">Phiên bản mới nhất: Đang kiểm tra từ GitHub...</div>
+      <div class="meta" id="metaText">Tự động cập nhật từ kho phát hành chính thức ntuan25175-source/gara-pro-desktop</div>
+    </div>
+
+    <a id="dlBtn" class="btn" href="https://github.com/ntuan25175-source/gara-pro-desktop/releases/latest/download/GaraPro-CaiDat-1.0.0.exe">
+      ⬇ Tải Bộ Cài Đặt GaraPro Mới Nhất (.exe)
+    </a>
+
+    <div class="steps">
+      <b>Hướng dẫn cài đặt &amp; cập nhật (An toàn 100% với Kaspersky &amp; Windows Defender):</b>
+      <ol style="padding-left: 18px; margin-top: 4px;">
+        <li>Bấm nút màu xanh phía trên để tải file <b>GaraPro-CaiDat.exe</b> trực tiếp bằng trình duyệt.</li>
+        <li>Mở file vừa tải trong thư mục <b>Downloads</b> để tự động cài đặt (hoặc nâng cấp đè lên bản cũ).</li>
+        <li>Mở biểu tượng <b>GaraPro - Quan Ly Gara O To</b> ngoài màn hình Desktop để sử dụng (toàn bộ dữ liệu cũ của Gara luôn được giữ nguyên 100%).</li>
+      </ol>
+    </div>
+
+    <div class="footer">
+      <span>Kho phát hành: <a href="https://github.com/ntuan25175-source/gara-pro-desktop/releases" target="_blank">GitHub Releases</a></span>
+      <span>Tương thích: Windows 10 / 11 (64-bit)</span>
+    </div>
+  </div>
+
+  <script>
+    fetch('https://api.github.com/repos/ntuan25175-source/gara-pro-desktop/releases/latest')
+      .then(r => r.json())
+      .then(rel => {
+        if (!rel || !rel.tag_name) return;
+        const asset = (rel.assets || []).find(a => a.name && a.name.toLowerCase().endsWith('.exe'));
+        const sizeMB = asset ? (asset.size / (1024 * 1024)).toFixed(1) + ' MB' : '';
+        const pubDate = rel.published_at ? new Date(rel.published_at).toLocaleDateString('vi-VN') : '';
+        document.getElementById('verText').textContent = 'Phiên bản mới nhất: ' + (rel.name || rel.tag_name) + (sizeMB ? ' (' + sizeMB + ')' : '');
+        document.getElementById('metaText').textContent = 'Ngày phát hành: ' + pubDate + ' • File chính thức từ GitHub';
+        if (asset && asset.browser_download_url) {
+          const btn = document.getElementById('dlBtn');
+          btn.href = asset.browser_download_url;
+          btn.textContent = '⬇ Tải Bộ Cài Đặt ' + rel.tag_name + ' (' + asset.name + ')';
+        }
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

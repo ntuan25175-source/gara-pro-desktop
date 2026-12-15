@@ -36,7 +36,10 @@ jobs:
       - name: Package Windows Installer (.exe)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --win nsis
+        run: |
+          npx electron-builder --win nsis
+          $exe = Get-ChildItem release -Filter "GaraPro-CaiDat-*.exe" | Select-Object -First 1
+          if ($exe) { Copy-Item $exe.FullName "release/GaraPro-CaiDat.exe" -Force }
 
       - name: Upload Installer to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -44,5 +47,6 @@ jobs:
           tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
           name: GaraPro ${{ github.event.inputs.tag_name || github.ref_name }}
           files: |
+            release/GaraPro-CaiDat.exe
             release/GaraPro-CaiDat-*.exe
           generate_release_notes: true

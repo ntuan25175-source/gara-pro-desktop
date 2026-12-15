@@ -809,31 +809,19 @@ export function SettingsPage({
                 )}
                 {updateInfo.hasUpdate && updateInfo.downloadUrl && (
                   <div className="pt-1">
-                    {downloadPct !== null ? (
-                      <div className="space-y-1">
-                        <div className="flex justify-between font-semibold text-emerald-800">
-                          <span>Đang tải bản cập nhật {updateInfo.assetName}...</span>
-                          <span>{downloadPct}%</span>
-                        </div>
-                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-emerald-200">
-                          <div className="h-full bg-emerald-600" style={{ width: `${downloadPct}%` }} />
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        className="btn-success"
-                        onClick={async () => {
-                          setDownloadPct(0);
-                          const res = await native().updaterInstall(updateInfo.downloadUrl, updateInfo.assetName);
-                          if (!res?.ok) {
-                            setDownloadPct(null);
-                            notify(res?.error || 'Lỗi cập nhật', 'error');
-                          }
-                        }}
-                      >
-                        <CloudDownload size={16} /> Tải về & Tự động nâng cấp ngay
-                      </button>
-                    )}
+                    <button
+                      className="btn-success"
+                      onClick={async () => {
+                        const res = await native().updaterInstall(updateInfo.downloadUrl, updateInfo.assetName);
+                        if (res?.ok) {
+                          notify('Đang tải bộ cài mới nhất trên trình duyệt Chrome. Tải xong bạn nhấp mở file để nâng cấp (giữ nguyên 100% dữ liệu)!');
+                        } else {
+                          notify(res?.error || 'Lỗi mở link tải', 'error');
+                        }
+                      }}
+                    >
+                      <CloudDownload size={16} /> Tải bản cài đặt mới nhất (An toàn qua Trình duyệt)
+                    </button>
                   </div>
                 )}
               </div>

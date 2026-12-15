@@ -323,17 +323,11 @@ ipcMain.handle('updater:check', async (_e, customRepo?: string) => {
   }
 });
 
-ipcMain.handle('updater:install', async (_e, downloadUrl: string, assetName: string) => {
+ipcMain.handle('updater:install', async (_e, downloadUrl: string) => {
   if (!downloadUrl) return { ok: false, error: 'Bản phát hành chưa đính kèm file bộ cài .exe' };
-  const dest = path.join(os.tmpdir(), assetName || `GaraPro-Update-${Date.now()}.exe`);
   try {
-    await downloadFileWithProgress(downloadUrl, dest, (pct) => {
-      mainWindow?.webContents.send('updater:progress', pct);
-    });
     persistSync();
-    const child = spawn(dest, [], { detached: true, stdio: 'ignore' });
-    child.unref();
-    setTimeout(() => app.quit(), 400);
+    await shell.openExternal(downloadUrl);
     return { ok: true };
   } catch (err: any) {
     return { ok: false, error: err?.message || String(err) };
