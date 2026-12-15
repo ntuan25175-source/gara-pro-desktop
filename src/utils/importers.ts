@@ -1,0 +1,325 @@
+import * as XLSX from 'xlsx';
+import { parseVnNumber } from '../components/ui';
+
+export interface ParsedImportLine {
+  part_sku: string;
+  part_name: string;
+  input_unit: string;
+  input_qty: number;
+  unit_price: number;
+  vat_rate: number;
+  sell_price?: number;
+  category?: string;
+  location?: string;
+  reason?: string;
+}
+
+export interface ParsedXmlInvoice {
+  invoiceNo: string;
+  invoiceDate: string;
+  supplierName: string;
+  supplierTaxCode: string;
+  supplierAddress: string;
+  supplierPhone: string;
+  items: ParsedImportLine[];
+}
+
+function getTagText(parent: Element | Document, tagNames: string[]): string {
+  for (const tag of tagNames) {
+    const el = parent.getElementsByTagName(tag)[0];
+    if (el && el.textContent) {
+      return el.textContent.trim();
+    }
+  }
+  return '';
+}
+
+export function parseVatString(raw: any, fallback = 8): number {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  const s = String(raw).trim().toUpperCase();
+  if (s.includes('KCT') || s.includes('KKKNT') || s === '0' || s === '0%') return 0;
+  if (s.includes('10')) return 10;
+  if (s.includes('8')) return 8;
+  if (s.includes('5')) return 5;
+  const num = parseFloat(s.replace(/[^0-9.]/g, ''));
+  if (!isNaN(num)) {
+    if (num > 0 && num < 1) return Math.round(num * 100);
+    return num;
+  }
+  return fallback;
+}
+
+/**
+ * Đọc file Hóa đơn điện tử (.xml) chuẩn Tổng cục Thuế Việt Nam
+ * (Hỗ trợ MISA meInvoice, Viettel SInvoice, VNPT, BKAV, EasyInvoice...)
+ */
+export function parseVietnameseInvoiceXml(xmlText: string): ParsedXmlInvoice {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, 'text/xml');
+  const parserErr = doc.getElementsByTagName('parsererror')[0];
+  if (parserErr) {
+    throw new Error('File XML không đúng định dạng hóa đơn điện tử.');
+  }
+
+  const ttChung = doc.getElementsByTagName('TTChung')[0] || doc;
+  const khms = getTagText(ttChung, ['KHMSHDon']);
+  const kh = getTagText(ttChung, ['KHHDon']);
+  const shd = getTagText(ttChung, ['SHDon', 'SoHoaDon', 'InvoiceNo']);
+  const invoiceNo = [khms + kh, shd].filter(Boolean).join('-') || shd;
+  const rawDate = getTagText(ttChung, ['NLap', 'NgayLap', 'IssueDate']);
+  const invoiceDate = rawDate ? rawDate.slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+  const nBan = doc.getElementsByTagName('NBan')[0] || doc.getElementsByTagName('Seller')[0] || doc;
+  const supplierName = getTagText(nBan, ['Ten', 'SellerLegalName', 'TenNBan']);
+  const supplierTaxCode = getTagText(nBan, ['MST', 'SellerTaxCode']);
+  const supplierAddress = getTagText(nBan, ['DChi', 'SellerAddressLine']);
+  const supplierPhone = getTagText(nBan, ['SDThoai', 'SellerPhoneNumber']);
+
+  // Fallback header VAT rate if individual rows omit TSuat
+  const tToan = doc.getElementsByTagName('TToan')[0];
+  const headerVat = tToan ? parseVatString(getTagText(tToan, ['TSuat', 'LTSuat']), 8) : 8;
+
+  const itemNodes = Array.from(doc.getElementsByTagName('HHDVu'));
+  const items: ParsedImportLine[] = [];
+
+  for (const node of itemNodes) {
+    const tchat = getTagText(node, ['TChat']);
+    // TChat = 4 là dòng ghi chú diễn giải không có số lượng/tiền
+    const name = getTagText(node, ['THHDVu', 'TenHang', 'ItemName']);
+    if (!name) continue;
+    const sku = getTagText(node, ['MHHDVu', 'MaHang', 'ItemCode']);
+    const unit = getTagText(node, ['DVTinh', 'DonViTinh', 'UnitName']) || 'Cái';
+    const qtyRaw = getTagText(node, ['SLuong', 'Quantity']);
+    const priceRaw = getTagText(node, ['DGia', 'UnitPrice']);
+    const lineAmountRaw = getTagText(node, ['ThTien', 'Amount']);
+    const vatRaw = getTagText(node, ['TSuat', 'LTSuat', 'VatPercentage']);
+
+    const qty = qtyRaw ? Number(qtyRaw.replace(',', '.')) || 0 : lineAmountRaw ? 1 : 0;
+    if (tchat === '4' && qty === 0) continue;
+    if (qty <= 0) continue;
+
+    const price = priceRaw
+      ? Number(priceRaw.replace(',', '.')) || 0
+      : lineAmountRaw
+      ? Number(lineAmountRaw.replace(',', '.')) || 0
+      : 0;
+
+    items.push({
+      part_sku: sku,
+      part_name: name,
+      input_unit: unit,
+      input_qty: qty,
+      unit_price: price,
+      vat_rate: vatRaw ? parseVatString(vatRaw, headerVat) : headerVat
+    });
+  }
+
+  if (!items.length) {
+    throw new Error('Không tìm thấy danh sách hàng hóa (<HHDVu>) trong file XML này.');
+  }
+
+  return {
+    invoiceNo,
+    invoiceDate,
+    supplierName,
+    supplierTaxCode,
+    supplierAddress,
+    supplierPhone,
+    items
+  };
+}
+
+// ============================================================
+// Smart Excel / CSV & Clipboard Paste Parser
+// ============================================================
+
+export interface ColumnMapping {
+  skuCol: number;
+  nameCol: number;
+  unitCol: number;
+  qtyCol: number;
+  priceCol: number;
+  vatCol: number;
+  sellPriceCol: number;
+  categoryCol: number;
+  locationCol: number;
+  reasonCol: number;
+}
+
+export function readSpreadsheetRows(buffer: ArrayBuffer): { headers: string[]; rows: any[][]; headerRowIndex: number } {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const matrix: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+  // Find the best header row within first 12 rows
+  let headerRowIndex = 0;
+  let bestScore = -1;
+  const keywords = ['tên', 'mã', 'phụ tùng', 'hàng', 'đvt', 'đơn vị', 'sl', 'số lượng', 'đơn giá', 'giá', 'thuế', 'vat', 'thực tế'];
+  for (let i = 0; i < Math.min(12, matrix.length); i++) {
+    const row = matrix[i] || [];
+    let score = 0;
+    for (const cell of row) {
+      const s = String(cell || '').toLowerCase();
+      if (keywords.some((k) => s.includes(k))) score += 2;
+      else if (s.trim()) score += 0.3;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      headerRowIndex = i;
+    }
+  }
+
+  const headers = (matrix[headerRowIndex] || []).map((c, idx) => String(c || '').trim() || `Cột ${idx + 1}`);
+  const rows = matrix
+    .slice(headerRowIndex + 1)
+    .filter((r) => r.some((cell) => String(cell ?? '').trim() !== ''));
+  return { headers, rows, headerRowIndex };
+}
+
+export function autoDetectColumnMapping(headers: string[]): ColumnMapping {
+  const find = (patterns: RegExp[], exclude?: RegExp) => {
+    for (const pat of patterns) {
+      const idx = headers.findIndex((h) => {
+        const s = h.toLowerCase().trim();
+        if (exclude && exclude.test(s)) return false;
+        return pat.test(s);
+      });
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
+
+  return {
+    skuCol: find([/^(mã|ma|sku|part\s*no|code)/i, /(mã hàng|mã pt|mã phụ tùng|mã vt)/i]),
+    nameCol: find([/(tên phụ tùng|tên hàng|tên vật tư|nội dung|hạng mục|diễn giải|description|tên)/i], /nhóm|ncc|khách/),
+    unitCol: find([/^(đvt|dvt|đơn vị|unit)/i]),
+    qtyCol: find([/(thực tế|thực đếm|sl thực|số lượng|so luong|^sl$|qty|tồn đầu)/i]),
+    priceCol: find([/(giá nhập|đơn giá|don gia|giá vốn|giá mua|^giá$)/i], /bán|thành tiền/),
+    vatCol: find([/(vat|thuế|gtgt|%)/i], /ck|chiết khấu/),
+    sellPriceCol: find([/(giá bán|đề xuất)/i]),
+    categoryCol: find([/(nhóm|danh mục|loại)/i]),
+    locationCol: find([/(vị trí|kệ|kho)/i]),
+    reasonCol: find([/(lý do|ghi chú|nguyên nhân)/i])
+  };
+}
+
+export function applyColumnMapping(rows: any[][], map: ColumnMapping, defaultVat = 8): ParsedImportLine[] {
+  const out: ParsedImportLine[] = [];
+  for (const r of rows) {
+    const name = map.nameCol >= 0 ? String(r[map.nameCol] ?? '').trim() : '';
+    const sku = map.skuCol >= 0 ? String(r[map.skuCol] ?? '').trim() : '';
+    if (!name && !sku) continue;
+    // Skip summary rows like "Tổng cộng"
+    if (/^(tổng|cộng|total)/i.test(name) && (!sku || /^(tổng|cộng)/i.test(sku))) continue;
+    const qty = map.qtyCol >= 0 ? parseVnNumber(r[map.qtyCol]) : 1;
+    const price = map.priceCol >= 0 ? parseVnNumber(r[map.priceCol]) : 0;
+    const vatRaw = map.vatCol >= 0 ? r[map.vatCol] : '';
+    out.push({
+      part_sku: sku,
+      part_name: name || sku,
+      input_unit: (map.unitCol >= 0 ? String(r[map.unitCol] ?? '').trim() : '') || 'Cái',
+      input_qty: qty,
+      unit_price: price,
+      vat_rate: vatRaw !== '' && vatRaw !== undefined ? parseVatString(vatRaw, defaultVat) : defaultVat,
+      sell_price: map.sellPriceCol >= 0 ? parseVnNumber(r[map.sellPriceCol]) : 0,
+      category: map.categoryCol >= 0 ? String(r[map.categoryCol] ?? '').trim() : '',
+      location: map.locationCol >= 0 ? String(r[map.locationCol] ?? '').trim() : '',
+      reason: map.reasonCol >= 0 ? String(r[map.reasonCol] ?? '').trim() : ''
+    });
+  }
+  return out;
+}
+
+/**
+ * Phân tích bảng dữ liệu Copy-Paste (Ctrl+C -> Ctrl+V) trực tiếp từ Excel / Google Sheets / Zalo
+ * Hỗ trợ cả khi người dùng copy kèm dòng tiêu đề hoặc chỉ copy các dòng dữ liệu!
+ */
+export function parsePastedClipboardText(text: string, defaultVat = 8): ParsedImportLine[] {
+  const rawLines = (text || '')
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() !== '');
+  if (!rawLines.length) return [];
+
+  const delimiter = rawLines[0].includes('\t') ? '\t' : rawLines[0].includes(';') ? ';' : '\t';
+  const matrix = rawLines.map((l) => l.split(delimiter).map((c) => c.trim()));
+
+  // Check if first row looks like a header
+  const firstLower = matrix[0].join(' ').toLowerCase();
+  const hasHeader = /(tên|mã|đvt|số lượng|sl|đơn giá|vat|thuế)/.test(firstLower);
+
+  if (hasHeader && matrix.length > 1) {
+    const mapping = autoDetectColumnMapping(matrix[0]);
+    if (mapping.nameCol >= 0 || mapping.skuCol >= 0) {
+      return applyColumnMapping(matrix.slice(1), mapping, defaultVat);
+    }
+  }
+
+  // Heuristic column layout when pasting raw rows without headers:
+  // Common formats:
+  // 5+ cols: [STT?] [Mã?] [Tên] [ĐVT] [SL] [Đơn giá] [VAT?]
+  // 4 cols:  [Tên] [ĐVT] [SL] [Đơn giá]  OR  [Mã] [Tên] [SL] [Đơn giá]
+  // 3 cols:  [Tên] [SL] [Đơn giá]
+  // 2 cols:  [Mã/Tên] [SL]
+  const out: ParsedImportLine[] = [];
+  for (const cols of matrix) {
+    const c = [...cols];
+    // Drop leading STT index column if col0 is small integer and there are >= 4 remaining cols
+    if (c.length >= 5 && /^\d{1,3}$/.test(c[0]) && isNaN(Number(c[1]))) {
+      c.shift();
+    }
+    if (c.length >= 5) {
+      // [Mã, Tên, ĐVT, SL, Đơn giá, VAT?]
+      out.push({
+        part_sku: c[0],
+        part_name: c[1] || c[0],
+        input_unit: c[2] || 'Cái',
+        input_qty: parseVnNumber(c[3]) || 1,
+        unit_price: parseVnNumber(c[4]),
+        vat_rate: c[5] ? parseVatString(c[5], defaultVat) : defaultVat
+      });
+    } else if (c.length === 4) {
+      const thirdIsQty = !isNaN(parseFloat(c[2].replace(',', '.'))) && parseVnNumber(c[2]) > 0;
+      if (thirdIsQty) {
+        // [Tên, ĐVT, SL, Đơn giá]
+        out.push({
+          part_sku: '',
+          part_name: c[0],
+          input_unit: c[1] || 'Cái',
+          input_qty: parseVnNumber(c[2]) || 1,
+          unit_price: parseVnNumber(c[3]),
+          vat_rate: defaultVat
+        });
+      } else {
+        // [Mã, Tên, ĐVT, SL]
+        out.push({
+          part_sku: c[0],
+          part_name: c[1],
+          input_unit: c[2] || 'Cái',
+          input_qty: parseVnNumber(c[3]) || 1,
+          unit_price: 0,
+          vat_rate: defaultVat
+        });
+      }
+    } else if (c.length === 3) {
+      out.push({
+        part_sku: '',
+        part_name: c[0],
+        input_unit: 'Cái',
+        input_qty: parseVnNumber(c[1]) || 1,
+        unit_price: parseVnNumber(c[2]),
+        vat_rate: defaultVat
+      });
+    } else if (c.length === 2) {
+      out.push({
+        part_sku: c[0],
+        part_name: c[0],
+        input_unit: 'Cái',
+        input_qty: parseVnNumber(c[1]) || 1,
+        unit_price: 0,
+        vat_rate: defaultVat
+      });
+    }
+  }
+  return out.filter((i) => i.part_name);
+}

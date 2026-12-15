@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <KHMSHDon>1</KHMSHDon>
+      <KHHDon>C26TTT</KHHDon>
+      <SHDon>0008899</SHDon>
+      <NLap>2026-12-14</NLap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>CÔNG TY CỔ PHẦN PHỤ TÙNG Ô TÔ VIỆT NHẬT</Ten>
+        <MST>0108886668</MST>
+        <DChi>Số 258 Trần Khát Chân, Hai Bà Trưng, Hà Nội</DChi>
+        <SDThoai>02438889999</SDThoai>
+      </NBan>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <MHHDVu>ROT-VIOS-TR</MHHDVu>
+          <THHDVu>Rotuyn lái ngoài Toyota Vios chính hãng</THHDVu>
+          <DVTinh>Cái</DVTinh>
+          <SLuong>10</SLuong>
+          <DGia>340000</DGia>
+          <ThTien>3400000</ThTien>
+          <TSuat>8%</TSuat>
+        </HHDVu>
+        <HHDVu>
+          <STT>2</STT>
+          <MHHDVu>GPHANH-CX5-S</MHHDVu>
+          <THHDVu>Má phanh sau Mazda CX-5 Akebono</THHDVu>
+          <DVTinh>Bộ</DVTinh>
+          <SLuong>6</SLuong>
+          <DGia>680000</DGia>
+          <ThTien>4080000</ThTien>
+          <TSuat>8%</TSuat>
+        </HHDVu>
+        <HHDVu>
+          <STT>3</STT>
+          <MHHDVu>DAU-HOPSO-ATF</MHHDVu>
+          <THHDVu>Dầu hộp số tự động Toyota ATF WS</THHDVu>
+          <DVTinh>Lít</DVTinh>
+          <SLuong>24</SLuong>
+          <DGia>210000</DGia>
+          <ThTien>5040000</ThTien>
+          <TSuat>10%</TSuat>
+        </HHDVu>
+      </DSHHDVu>
+    </NDHDon>
+  </DLHDon>
+</HDon>
