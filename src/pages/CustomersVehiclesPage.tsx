@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Users, Car, Plus, Edit3, Trash2, History, Printer, Wrench, Building2, User } from 'lucide-react';
 import { api } from '../api';
 import { Customer, GarageProfile, Vehicle } from '../types';
@@ -15,7 +15,7 @@ import {
   useToast
 } from '../components/ui';
 import { PrintPreviewModal } from '../components/PrintPreviewModal';
-import { formatCurrency, formatDateVN, formatNumber, RO_STATUS_META } from '../utils/format';
+import { formatCurrency, formatDateVN, formatNumber, matchesSearch, RO_STATUS_META } from '../utils/format';
 import { buildReportHtml, esc } from '../utils/print';
 import { saveExcelWorkbook } from '../utils/excel';
 
@@ -33,8 +33,8 @@ export function CustomersVehiclesPage({
 
   const [tab, setTab] = useState<'customers' | 'vehicles'>('customers');
   const [search, setSearch] = useState('');
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
+  const [allVehicles, setAllVehicles] = useState<Vehicle[]>([]);
 
   const [editingCustomer, setEditingCustomer] = useState<Partial<Customer> | null>(null);
   const [editingVehicle, setEditingVehicle] = useState<Partial<Vehicle> | null>(null);
@@ -44,11 +44,11 @@ export function CustomersVehiclesPage({
 
   const loadData = async () => {
     const [cList, vList] = await Promise.all([
-      api<Customer[]>('listCustomers', search),
-      api<Vehicle[]>('listVehicles', search)
+      api<Customer[]>('listCustomers', ''),
+      api<Vehicle[]>('listVehicles', '')
     ]);
-    setCustomers(cList);
-    setVehicles(vList);
+    setAllCustomers(cList);
+    setAllVehicles(vList);
   };
 
   useEffect(() => {
@@ -59,7 +59,26 @@ export function CustomersVehiclesPage({
     window.addEventListener('garapro:refresh', onRefresh);
     return () => window.removeEventListener('garapro:refresh', onRefresh);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
+  }, []);
+
+  const customers = useMemo(
+    () =>
+      allCustomers.filter((c: any) =>
+        matchesSearch(`${c.name} ${c.phone || ''} ${c.code} ${c.tax_code || ''} ${c.plates || ''} ${c.address || ''}`, search)
+      ),
+    [allCustomers, search]
+  );
+
+  const vehicles = useMemo(
+    () =>
+      allVehicles.filter((v: any) =>
+        matchesSearch(
+          `${v.plate} ${v.brand || ''} ${v.model || ''} ${v.year || ''} ${v.vin || ''} ${v.customer_name || ''} ${v.customer_phone || ''}`,
+          search
+        )
+      ),
+    [allVehicles, search]
+  );
 
   return (
     <div className="flex h-full flex-col">
@@ -73,7 +92,7 @@ export function CustomersVehiclesPage({
               className="btn-outline"
               onClick={() =>
                 setEditingVehicle({
-                  customer_id: customers[0]?.id || 0,
+                  customer_id: allCustomers[0]?.id || 0,
                   last_odo: 0
                 })
               }
@@ -100,7 +119,12 @@ export function CustomersVehiclesPage({
           </button>
         </div>
         <div className="py-2">
-          <SearchBox value={search} onChange={setSearch} placeholder="Tìm tên khách, SĐT, MST, biển số xe..." className="w-80" />
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            placeholder="Tìm biển số (VD: gõ 12345 ra 30H-123.45), tên khách, SĐT, MST..."
+            className="w-96"
+          />
         </div>
       </div>
 
@@ -300,8 +324,8 @@ export function CustomersVehiclesPage({
       {editingVehicle && (
         <VehicleEditorModal
           vehicle={editingVehicle}
-          customers={customers}
-          existingVehicles={vehicles}
+          customers={allCustomers}
+          existingVehicles={allVehicles}
           onClose={() => setEditingVehicle(null)}
           onSaved={() => {
             setEditingVehicle(null);

@@ -43,6 +43,43 @@ export function normalizeItemName(name: string): string {
     .replace(/\s+/g, ' ');
 }
 
+export function stripVietnameseAccents(str: string): string {
+  return (str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D');
+}
+
+export function compactPlate(str: string): string {
+  return stripVietnameseAccents(str || '')
+    .toLowerCase()
+    .replace(/[.\-\s/_,]/g, '');
+}
+
+/**
+ * Smart multi-token search:
+ * - Matches exact/substring (with or without Vietnamese accents)
+ * - Matches compact license plates / codes without punctuation (e.g. "12345" matches "30H-123.45")
+ */
+export function matchesSearch(haystack: string, query: string): boolean {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return true;
+  const hayLower = (haystack || '').toLowerCase();
+  const hayPlain = stripVietnameseAccents(hayLower);
+  const hayCompact = hayPlain.replace(/[.\-\s/_,]/g, '');
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return tokens.every((tok) => {
+    const tokPlain = stripVietnameseAccents(tok);
+    const tokCompact = tokPlain.replace(/[.\-\s/_,]/g, '');
+    return (
+      hayLower.includes(tok) ||
+      hayPlain.includes(tokPlain) ||
+      (tokCompact.length > 0 && hayCompact.includes(tokCompact))
+    );
+  });
+}
+
 const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 
 function readThreeDigits(num: number, fullGroup: boolean): string {

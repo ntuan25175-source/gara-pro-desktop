@@ -24,7 +24,7 @@ import {
   useToast
 } from '../components/ui';
 import { PrintPreviewModal } from '../components/PrintPreviewModal';
-import { firstDayOfMonthISO, formatCurrency, formatDateVN, todayISO } from '../utils/format';
+import { firstDayOfMonthISO, formatCurrency, formatDateVN, matchesSearch, todayISO } from '../utils/format';
 import { buildDocument, buildReportHtml, esc } from '../utils/print';
 import { saveExcelWorkbook } from '../utils/excel';
 
@@ -102,16 +102,14 @@ export function DebtPage({
   );
 
   const filteredCustomers = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return customers
-      .filter((c) => !q || (c.name + ' ' + c.phone + ' ' + c.code + ' ' + ((c as any).plates || '')).toLowerCase().includes(q))
+      .filter((c) => matchesSearch(`${c.name} ${c.phone || ''} ${c.code} ${(c as any).plates || ''} ${c.tax_code || ''}`, search))
       .sort((a, b) => Number(b.current_debt || 0) - Number(a.current_debt || 0));
   }, [customers, search]);
 
   const filteredSuppliers = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return suppliers
-      .filter((s) => !q || (s.name + ' ' + s.phone + ' ' + s.code).toLowerCase().includes(q))
+      .filter((s) => matchesSearch(`${s.name} ${s.phone || ''} ${s.code} ${s.tax_code || ''}`, search))
       .sort((a, b) => Number(b.current_debt || 0) - Number(a.current_debt || 0));
   }, [suppliers, search]);
 

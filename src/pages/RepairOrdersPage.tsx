@@ -49,10 +49,12 @@ import {
 import { BulkImportModal, MultiPartPickerModal } from '../components/BulkImportModal';
 import { PrintPreviewModal } from '../components/PrintPreviewModal';
 import {
+  compactPlate,
   firstDayOfMonthISO,
   formatCurrency,
   formatDateVN,
   formatNumber,
+  matchesSearch,
   moneyToVietnameseWords,
   normalizeItemName,
   OLD_PARTS_LABELS,
@@ -133,7 +135,6 @@ export function RepairOrdersPage({
       api<RepairOrder[]>('getProgressBoard'),
       api<RepairOrder[]>('listRepairOrders', {
         status: statusFilter,
-        search,
         fromDate: viewMode === 'list' ? fromDate : undefined,
         toDate: viewMode === 'list' ? toDate : undefined
       })
@@ -158,7 +159,7 @@ export function RepairOrdersPage({
   useEffect(() => {
     loadOrders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, statusFilter, search, fromDate, toDate]);
+  }, [viewMode, statusFilter, fromDate, toDate]);
 
   // External triggers (opening RO from Dashboard / Customers / Vehicles)
   useEffect(() => {
@@ -194,6 +195,7 @@ export function RepairOrdersPage({
   }, [openRoId, prefillVehicle]);
 
   const openNewReception = () => {
+    loadMeta();
     setEditingRo({
       customer_id: null,
       vehicle_id: null,
@@ -319,12 +321,24 @@ export function RepairOrdersPage({
   };
 
   const filteredBoard = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return boardOrders;
+    if (!search.trim()) return boardOrders;
     return boardOrders.filter((r) =>
-      (r.plate + ' ' + r.code + ' ' + r.customer_name + ' ' + (r.customer_phone || '')).toLowerCase().includes(q)
+      matchesSearch(
+        `${r.plate} ${r.code} ${r.customer_name} ${r.customer_phone || ''} ${r.brand || ''} ${r.model || ''} ${r.customer_request || ''}`,
+        search
+      )
     );
   }, [boardOrders, search]);
+
+  const filteredListOrders = useMemo(() => {
+    if (!search.trim()) return listOrders;
+    return listOrders.filter((r) =>
+      matchesSearch(
+        `${r.plate} ${r.code} ${r.customer_name} ${r.customer_phone || ''} ${r.brand || ''} ${r.model || ''} ${r.customer_request || ''}`,
+        search
+      )
+    );
+  }, [listOrders, search]);
 
   return (
     <div className="flex h-full flex-col">
@@ -362,7 +376,12 @@ export function RepairOrdersPage({
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-white px-6 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <SearchBox value={search} onChange={setSearch} placeholder="Tìm biển số xe, mã lệnh, tên khách, SĐT..." className="w-80" />
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            placeholder="Tìm biển số (VD: gõ 12345 ra 30H-123.45), mã lệnh, tên khách, SĐT..."
+            className="w-96"
+          />
           {viewMode === 'list' && (
             <>
               <select className="input w-48" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
@@ -545,7 +564,7 @@ export function RepairOrdersPage({
                 </tr>
               </thead>
               <tbody>
-                {listOrders.map((ro) => (
+                {filteredListOrders.map((ro) => (
                   <tr key={ro.id} className="cursor-pointer" onClick={() => openExistingRo(ro.id)}>
                     <td className="font-mono text-xs font-bold text-blue-700">{ro.code}</td>
                     <td>
@@ -610,7 +629,7 @@ export function RepairOrdersPage({
                     </td>
                   </tr>
                 ))}
-                {!listOrders.length && (
+                {!filteredListOrders.length && (
                   <tr>
                     <td colSpan={10}>
                       <EmptyState text="Không có lệnh sửa chữa nào phù hợp bộ lọc" />
@@ -829,6 +848,22 @@ function RepairOrderWorkspaceModal({
       })),
     [vehicles]
   );
+
+  const plateQuickMatches = useMemo(() => {
+    if (form.vehicle_id) return [];
+    const k = compactPlate(form.plate || '');
+    if (k.length < 2) return [];
+    return vehicles
+      .filter((v) => compactPlate(v.plate).includes(k))
+      .sort((a, b) => {
+        const aC = compactPlate(a.plate);
+        const bC = compactPlate(b.plate);
+        const aS = aC.endsWith(k) ? 2 : aC.startsWith(k) ? 1 : 0;
+        const bS = bC.endsWith(k) ? 2 : bC.startsWith(k) ? 1 : 0;
+        return bS - aS;
+      })
+      .slice(0, 4);
+  }, [vehicles, form.plate, form.vehicle_id]);
 
   const handlePlateLookup = async (plateRaw: string) => {
     const clean = plateRaw.toUpperCase();
@@ -1090,16 +1125,32 @@ function RepairOrderWorkspaceModal({
           {activeTab === 'reception' && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 rounded-lg border border-blue-100 bg-blue-50/40 p-4 md:grid-cols-4">
-                <Field label="Biển số xe (*) — Gõ tự gợi ý biển số">
+                <Field label="Biển số xe (*) — Gõ tự gợi ý (VD: 12345 → 30H-123.45)">
                   <AutocompleteInput
                     autoFocus={!form.id}
                     className="input font-mono text-base font-extrabold uppercase text-blue-900"
-                    placeholder="Gõ biển số, tên khách, dòng xe..."
+                    placeholder="Gõ 12345, biển số, tên khách..."
                     value={form.plate || ''}
                     options={vehicleOptions}
                     onChange={(val) => handlePlateLookup(val)}
                     onPick={(opt) => applySelectedVehicle(opt.data)}
                   />
+                  {plateQuickMatches.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      <span className="text-[11px] font-semibold text-blue-700">Chọn nhanh:</span>
+                      {plateQuickMatches.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => applySelectedVehicle(v)}
+                          className="inline-flex items-center gap-1 rounded border border-blue-300 bg-white px-2 py-0.5 text-xs font-bold text-blue-800 shadow-sm hover:bg-blue-600 hover:text-white"
+                        >
+                          <span className="font-mono">{v.plate}</span>
+                          {v.customer_name && <span className="font-normal opacity-80">• {v.customer_name}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </Field>
                 <Field label="Tên khách hàng / Công ty (*)">
                   <input

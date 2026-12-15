@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, AlertTriangle, CheckCircle2, Info, Search, ChevronDown } from 'lucide-react';
+import { compactPlate, matchesSearch } from '../utils/format';
 
 // ============================================================
 // Toast
@@ -324,9 +325,11 @@ function useFloatingPosition(open: boolean, triggerRef: React.RefObject<HTMLElem
   useLayoutEffect(() => {
     if (!open) return;
     update();
+    const raf = requestAnimationFrame(update);
     window.addEventListener('scroll', update, true);
     window.addEventListener('resize', update);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('scroll', update, true);
       window.removeEventListener('resize', update);
     };
@@ -376,13 +379,17 @@ export function Combobox({
 
   const selected = options.find((o) => o.value === value);
   const filtered = useMemo(() => {
-    const k = q.trim().toLowerCase();
+    const k = q.trim();
     if (!k) return options.slice(0, 200);
-    const kCompact = k.replace(/[.\-\s]/g, '');
+    const kCompact = compactPlate(k);
     return options
-      .filter((o) => {
-        const hay = (o.label + ' ' + (o.sub || '')).toLowerCase();
-        return hay.includes(k) || (kCompact.length > 0 && hay.replace(/[.\-\s]/g, '').includes(kCompact));
+      .filter((o) => matchesSearch(`${o.label} ${o.sub || ''} ${o.right || ''}`, k))
+      .sort((a, b) => {
+        const aLabel = compactPlate(a.label);
+        const bLabel = compactPlate(b.label);
+        const aScore = aLabel === kCompact ? 3 : aLabel.endsWith(kCompact) || aLabel.startsWith(kCompact) ? 2 : aLabel.includes(kCompact) ? 1 : 0;
+        const bScore = bLabel === kCompact ? 3 : bLabel.endsWith(kCompact) || bLabel.startsWith(kCompact) ? 2 : bLabel.includes(kCompact) ? 1 : 0;
+        return bScore - aScore;
       })
       .slice(0, 200);
   }, [q, options]);
@@ -533,17 +540,17 @@ export function AutocompleteInput({
   const floatStyle = useFloatingPosition(open, ref, 520);
 
   const filtered = useMemo(() => {
-    const k = (value || '').trim().toLowerCase();
+    const k = (value || '').trim();
     if (!k) return options.slice(0, 40);
-    const words = k.split(/\s+/);
+    const kCompact = compactPlate(k);
     return options
-      .filter((o) => {
-        const hay = (o.label + ' ' + (o.sub || '')).toLowerCase();
-        const hayCompact = hay.replace(/[.\-\s]/g, '');
-        return words.every((w) => {
-          const wCompact = w.replace(/[.\-\s]/g, '');
-          return hay.includes(w) || (wCompact.length > 0 && hayCompact.includes(wCompact));
-        });
+      .filter((o) => matchesSearch(`${o.label} ${o.sub || ''}`, k))
+      .sort((a, b) => {
+        const aLabel = compactPlate(a.label);
+        const bLabel = compactPlate(b.label);
+        const aScore = aLabel === kCompact ? 4 : aLabel.endsWith(kCompact) ? 3 : aLabel.startsWith(kCompact) ? 2 : aLabel.includes(kCompact) ? 1 : 0;
+        const bScore = bLabel === kCompact ? 4 : bLabel.endsWith(kCompact) ? 3 : bLabel.startsWith(kCompact) ? 2 : bLabel.includes(kCompact) ? 1 : 0;
+        return bScore - aScore;
       })
       .slice(0, 40);
   }, [value, options]);
@@ -617,14 +624,19 @@ export function AutocompleteInput({
                   setOpen(false);
                 }}
                 className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm ${
-                  i === hi ? 'bg-blue-50' : ''
+                  i === hi ? 'bg-blue-50 ring-1 ring-inset ring-blue-200' : 'hover:bg-slate-50'
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="truncate font-medium text-slate-800">{o.label}</div>
+                  <div className="truncate font-semibold text-slate-900">{o.label}</div>
                   {o.sub && <div className="truncate text-xs text-slate-500">{o.sub}</div>}
                 </div>
-                {o.right && <div className="shrink-0 text-right text-xs font-medium text-blue-700">{o.right}</div>}
+                <div className="flex shrink-0 items-center gap-2">
+                  {o.right && <div className="text-right text-xs font-medium text-blue-700">{o.right}</div>}
+                  {i === hi && (
+                    <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">↵ Chọn</span>
+                  )}
+                </div>
               </div>
             ))}
           </div>,

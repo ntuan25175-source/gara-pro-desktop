@@ -111,7 +111,10 @@ export function listCustomers(search = '') {
   const s = `%${q}%`;
   const whereSql = q
     ? `WHERE c.name LIKE ? OR c.phone LIKE ? OR c.code LIKE ? OR c.tax_code LIKE ?
-          OR EXISTS (SELECT 1 FROM vehicles v WHERE v.customer_id = c.id AND REPLACE(REPLACE(v.plate,'.',''),'-','') LIKE REPLACE(REPLACE(?,'.',''),'-',''))`
+          OR EXISTS (
+            SELECT 1 FROM vehicles v WHERE v.customer_id = c.id
+            AND UPPER(REPLACE(REPLACE(REPLACE(v.plate,'.',''),'-',''),' ','')) LIKE UPPER(REPLACE(REPLACE(REPLACE(?,'.',''),'-',''),' ',''))
+          )`
     : '';
   const params = q ? [s, s, s, s, s] : [];
   return all<any>(
@@ -211,7 +214,7 @@ export function listVehicles(search = '') {
   const trimmed = search.trim();
   const s = `%${trimmed}%`;
   const whereSql = trimmed
-    ? `WHERE REPLACE(REPLACE(v.plate,'.',''),'-','') LIKE REPLACE(REPLACE(?,'.',''),'-','')
+    ? `WHERE UPPER(REPLACE(REPLACE(REPLACE(v.plate,'.',''),'-',''),' ','')) LIKE UPPER(REPLACE(REPLACE(REPLACE(?,'.',''),'-',''),' ',''))
           OR v.brand LIKE ? OR v.model LIKE ? OR v.vin LIKE ? OR c.name LIKE ? OR c.phone LIKE ?`
     : '';
   const params = trimmed ? [s, s, s, s, s, s] : [];
@@ -791,7 +794,7 @@ export function listRepairOrders(filter: any = {}) {
   if (filter.search) {
     const s = `%${filter.search.trim()}%`;
     where.push(
-      `(r.code LIKE ? OR c.name LIKE ? OR c.phone LIKE ? OR REPLACE(REPLACE(v.plate,'.',''),'-','') LIKE REPLACE(REPLACE(?,'.',''),'-',''))`
+      `(r.code LIKE ? OR c.name LIKE ? OR c.phone LIKE ? OR UPPER(REPLACE(REPLACE(REPLACE(v.plate,'.',''),'-',''),' ','')) LIKE UPPER(REPLACE(REPLACE(REPLACE(?,'.',''),'-',''),' ','')))`
     );
     params.push(s, s, s, s);
   }
@@ -1216,9 +1219,11 @@ export function listStockTransactions(filter: any = {}) {
     params.push(filter.toDate);
   }
   if (filter.search) {
-    const s = `%${filter.search}%`;
-    where.push('(t.code LIKE ? OR t.supplier_invoice_no LIKE ? OR s.name LIKE ? OR t.notes LIKE ?)');
-    params.push(s, s, s, s);
+    const s = `%${filter.search.trim()}%`;
+    where.push(
+      `(t.code LIKE ? OR t.supplier_invoice_no LIKE ? OR s.name LIKE ? OR t.notes LIKE ? OR UPPER(REPLACE(REPLACE(REPLACE(COALESCE(v.plate,''),'.',''),'-',''),' ','')) LIKE UPPER(REPLACE(REPLACE(REPLACE(?,'.',''),'-',''),' ','')))`
+    );
+    params.push(s, s, s, s, s);
   }
   return all<any>(
     `SELECT t.*, s.name AS supplier_name, r.code AS repair_order_code, v.plate AS vehicle_plate,
