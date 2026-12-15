@@ -254,8 +254,7 @@ export function SettingsPage({
     <div className="flex h-full flex-col">
       <PageHeader
         icon={<Settings size={20} />}
-        title="Cài Đặt Thông Tin Gara, Tùy Chỉnh / Tải Lên Mẫu Phiếu In & Sao Lưu"
-        subtitle="Tùy biến linh hoạt thương hiệu, logo, mã QR ngân hàng và biểu mẫu in ấn phù hợp riêng cho từng Gara"
+        title="Cài Đặt Hệ Thống & Mẫu Phiếu In"
       />
 
       <div className="flex border-b bg-white px-6">
@@ -391,14 +390,13 @@ export function SettingsPage({
             {/* Image uploads: Logo, Header Banner, Bank QR */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               {[
-                { key: 'logoDataUrl' as const, title: '1. Logo Gara', hint: 'Hiện góc trái tiêu đề phiếu' },
-                { key: 'headerBannerDataUrl' as const, title: '2. Ảnh Banner Tiêu đề (Tùy chọn)', hint: 'Nếu tải lên có thể thay cho phần chữ tiêu đề' },
-                { key: 'qrDataUrl' as const, title: '3. Ảnh Mã QR Ngân hàng', hint: 'In trên Quyết toán & Đối chiếu công nợ' }
+                { key: 'logoDataUrl' as const, title: '1. Logo Gara' },
+                { key: 'headerBannerDataUrl' as const, title: '2. Ảnh Banner Tiêu đề' },
+                { key: 'qrDataUrl' as const, title: '3. Ảnh Mã QR Ngân hàng' }
               ].map((box) => (
                 <div key={box.key} className="card p-4 flex flex-col justify-between space-y-3">
                   <div>
                     <div className="font-bold text-slate-800">{box.title}</div>
-                    <div className="text-xs text-slate-400">{box.hint}</div>
                   </div>
                   <div className="flex h-32 items-center justify-center rounded border bg-slate-50 p-2">
                     {formProfile[box.key] ? (
@@ -661,9 +659,8 @@ export function SettingsPage({
           <div className="flex flex-1 flex-col overflow-hidden rounded-lg border bg-slate-200">
             <div className="flex items-center justify-between border-b bg-white px-4 py-2 text-xs font-semibold text-slate-600">
               <span className="flex items-center gap-1.5">
-                <FileText size={14} className="text-blue-600" /> Xem trước trực tiếp khổ A4: {DOC_TYPE_LABELS[selectedDocType]}
+                <FileText size={14} className="text-blue-600" /> Xem trước khổ A4: {DOC_TYPE_LABELS[selectedDocType]}
               </span>
-              <span>Mọi thay đổi hoặc mẫu tải lên sẽ hiển thị ngay tại đây</span>
             </div>
             <div className="flex-1 p-3">
               <iframe title="live-tpl-preview" srcDoc={samplePreviewHtml} className="h-full w-full rounded bg-white shadow" />
@@ -676,9 +673,6 @@ export function SettingsPage({
       {tab === 'vat_memory' && (
         <div className="flex-1 overflow-auto p-6">
           <div className="mx-auto max-w-4xl space-y-3">
-            <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3 text-xs text-slate-700">
-              Mỗi khi bạn chọn mức thuế VAT (ví dụ <b>8%</b>, <b>10%</b> hoặc <b>0%</b>) cho bất kỳ phụ tùng, tiền công hay gia công ngoài nào và lưu phiếu, phần mềm sẽ <b>tự động ghi nhớ vào bảng này và danh mục kho</b>. Lần sau gõ lại mặt hàng đó, thuế sẽ tự nhảy đúng mức cũ!
-            </div>
             <div className="card overflow-hidden">
               <table className="table-base">
                 <thead>
@@ -741,9 +735,9 @@ export function SettingsPage({
                 <CloudDownload size={24} />
               </div>
               <div>
-                <div className="text-base font-bold text-slate-800">Cập nhật & Bảo trì Phần mềm Từ Xa qua GitHub</div>
+                <div className="text-base font-bold text-slate-800">Cập nhật Phần mềm qua GitHub</div>
                 <div className="text-xs text-slate-500">
-                  Phiên bản đang chạy: <b>v{dbInfo?.version || '1.0.0'}</b> • Cập nhật phần mềm giữ nguyên 100% dữ liệu Gara
+                  Phiên bản hiện tại: <b>v{dbInfo?.version || '1.0.0'}</b>
                 </div>
               </div>
             </div>
@@ -812,7 +806,7 @@ export function SettingsPage({
                         }
                       }}
                     >
-                      <CloudDownload size={16} /> Tải bản cài đặt mới nhất (An toàn qua Trình duyệt)
+                      <CloudDownload size={16} /> Tải bản cài đặt mới nhất
                     </button>
                   </div>
                 )}
@@ -826,10 +820,7 @@ export function SettingsPage({
                 <Database size={24} />
               </div>
               <div>
-                <div className="text-base font-bold text-slate-800">Cơ sở dữ liệu SQLite Offline & Sao lưu an toàn</div>
-                <div className="text-xs text-slate-500">
-                  Phần mềm tự động sao lưu mỗi ngày (giữ 30 bản gần nhất trong thư mục <code>TuDongSaoLuu</code>)
-                </div>
+                <div className="text-base font-bold text-slate-800">Sao lưu & Khôi phục Dữ liệu</div>
               </div>
             </div>
 

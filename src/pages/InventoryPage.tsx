@@ -659,10 +659,7 @@ export function InventoryPage({
         <div className="flex-1 overflow-auto p-6 space-y-4">
           {!activeAudit ? (
             <>
-              <div className="flex items-center justify-between">
-                <div className="text-sm text-slate-600">
-                  Kiểm kê linh hoạt theo từng Nhóm hàng hoặc Toàn bộ kho — tự động tách hàng đang lắp trên xe đang sửa, hỗ trợ in phiếu đếm ẩn tồn sổ sách và nhập kết quả đếm từ Excel.
-                </div>
+              <div className="flex items-center justify-end">
                 <button className="btn-primary" onClick={() => setShowNewAuditModal(true)}>
                   <ClipboardCheck size={16} /> + Tạo đợt kiểm kê kho mới
                 </button>

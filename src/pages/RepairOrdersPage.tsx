@@ -343,8 +343,7 @@ export function RepairOrdersPage({
     <div className="flex h-full flex-col">
       <PageHeader
         icon={<ClipboardList size={20} />}
-        title="Tiếp Nhận Xe – Lệnh Sửa Chữa – Báo Giá – Tiến Độ – Quyết Toán"
-        subtitle="Quy trình khép kín từ lúc nhận xe đến báo giá, trừ kho tự động, tính lãi gộp từng xe và nghiệm thu bàn giao"
+        title="Tiếp Nhận Xe – Lệnh Sửa Chữa – Báo Giá – Quyết Toán"
         actions={
           <>
             <div className="inline-flex overflow-hidden rounded-md border border-slate-300 bg-white">
@@ -378,8 +377,8 @@ export function RepairOrdersPage({
           <SearchBox
             value={search}
             onChange={setSearch}
-            placeholder="Tìm biển số (VD: gõ 12345 ra 30H-123.45), mã lệnh, tên khách, SĐT..."
-            className="w-96"
+            placeholder="Tìm biển số, mã lệnh, tên khách, SĐT..."
+            className="w-80"
           />
           {viewMode === 'list' && (
             <>
@@ -397,9 +396,6 @@ export function RepairOrdersPage({
               <DateRange from={fromDate} to={toDate} onChange={(f, t) => { setFromDate(f); setToDate(t); }} />
             </>
           )}
-        </div>
-        <div className="text-xs text-slate-500">
-          <b>Kéo – thả thẻ xe qua lại</b> giữa 6 cột để đổi trạng thái tức thì, hoặc nhấp vào thẻ xe để mở chi tiết Báo giá / Quyết toán
         </div>
       </div>
 
@@ -1114,11 +1110,11 @@ function RepairOrderWorkspaceModal({
           {activeTab === 'reception' && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 rounded-lg border border-blue-100 bg-blue-50/40 p-4 md:grid-cols-4">
-                <Field label="Biển số xe (*) — Gõ tự gợi ý (VD: 12345 → 30H-123.45)">
+                <Field label="Biển số xe (*)">
                   <AutocompleteInput
                     autoFocus={!form.id}
                     className="input font-mono text-base font-extrabold uppercase text-blue-900"
-                    placeholder="Gõ 12345, biển số, tên khách..."
+                    placeholder="Nhập biển số xe..."
                     value={form.plate || ''}
                     options={vehicleOptions}
                     onChange={(val) => handlePlateLookup(val)}
@@ -1156,7 +1152,7 @@ function RepairOrderWorkspaceModal({
                     onChange={(e) => setForm({ ...form, customer_phone: e.target.value })}
                   />
                 </Field>
-                <Field label="Mã số thuế (Nếu khách công ty)">
+                <Field label="Mã số thuế">
                   <input
                     className="input"
                     value={form.customer_tax_code || ''}
@@ -1327,7 +1323,7 @@ function RepairOrderWorkspaceModal({
                       <th className="w-20 text-right">SL</th>
                       <th className="w-28 text-right">Đơn giá khách</th>
                       <th className="w-16 text-right">CK%</th>
-                      <th className="w-32 text-center">Thuế VAT (Nhớ)</th>
+                      <th className="w-28 text-center">Thuế VAT</th>
                       <th className="w-28 text-right">Thành tiền</th>
                       <th className="w-56">Thợ & Hoa hồng / NCC Gia công</th>
                       <th className="w-28">Bảo hành</th>
@@ -1569,7 +1565,7 @@ function RepairOrderWorkspaceModal({
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-4 space-y-1.5 text-sm">
                   <div className="text-xs font-bold uppercase tracking-wide text-emerald-800">
-                    Phân tích Lãi gộp thực tế của riêng xe này (Nội bộ Gara)
+                    Lãi gộp thực tế
                   </div>
                   <div className="flex justify-between text-xs">
                     <span>Doanh thu thuần (trước thuế, sau CK):</span>

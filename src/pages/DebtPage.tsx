@@ -191,8 +191,7 @@ export function DebtPage({
     <div className="flex h-full flex-col">
       <PageHeader
         icon={<Wallet size={20} />}
-        title="Quản Lý Công Nợ Khách Hàng & Nhà Cung Cấp (In & Xuất File Đối Chiếu)"
-        subtitle="Theo dõi chi tiết công nợ từng đầu xe, từng hóa đơn nhập hàng / gia công và xuất Biên bản đối chiếu gửi Zalo / Email"
+        title="Công Nợ Khách Hàng & Nhà Cung Cấp"
         actions={
           <>
             <button

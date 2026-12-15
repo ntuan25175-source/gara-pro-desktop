@@ -86,14 +86,14 @@ export default function App() {
     await api('setSetting', 'print_templates', next);
   };
 
-  const navItems: { key: NavKey; label: string; sub: string; icon: React.ReactNode }[] = [
-    { key: 'dashboard', label: 'Tổng quan & Báo cáo', sub: 'Doanh thu, Lãi gộp xe', icon: <LayoutDashboard size={18} /> },
-    { key: 'repair_orders', label: 'Lệnh SC & Báo giá', sub: 'Tiến độ, Nghiệm thu, QT', icon: <ClipboardList size={18} /> },
-    { key: 'inventory', label: 'Kho Phụ tùng (X-N-T)', sub: 'Nhập XML/Excel, Kiểm kê', icon: <Package size={18} /> },
-    { key: 'customers', label: 'Khách hàng & Lịch sử Xe', sub: 'Tra cứu biển số, ODO', icon: <Users size={18} /> },
-    { key: 'debt', label: 'Công nợ & In đối chiếu', sub: 'Khách hàng & Nhà cung cấp', icon: <Wallet size={18} /> },
-    { key: 'suppliers_techs', label: 'Nhà cung cấp & Thợ', sub: 'Gia công & Hoa hồng KTV', icon: <Truck size={18} /> },
-    { key: 'settings', label: 'Cài đặt Gara & Mẫu in', sub: 'Logo, Tải mẫu phiếu, Sao lưu', icon: <Settings size={18} /> }
+  const navItems: { key: NavKey; label: string; icon: React.ReactNode }[] = [
+    { key: 'dashboard', label: 'Tổng quan & Báo cáo', icon: <LayoutDashboard size={18} /> },
+    { key: 'repair_orders', label: 'Lệnh SC & Báo giá', icon: <ClipboardList size={18} /> },
+    { key: 'inventory', label: 'Kho Phụ tùng', icon: <Package size={18} /> },
+    { key: 'customers', label: 'Khách hàng & Xe', icon: <Users size={18} /> },
+    { key: 'debt', label: 'Công nợ', icon: <Wallet size={18} /> },
+    { key: 'suppliers_techs', label: 'Nhà cung cấp & Thợ', icon: <Truck size={18} /> },
+    { key: 'settings', label: 'Cài đặt & Mẫu in', icon: <Settings size={18} /> }
   ];
 
   return (
@@ -112,7 +112,6 @@ export default function App() {
               )}
               <div className="min-w-0">
                 <div className="truncate text-sm font-extrabold tracking-tight text-white">{profile.name}</div>
-                <div className="truncate text-[11px] text-slate-400">GaraPro Desktop ERP</div>
               </div>
             </div>
 
@@ -132,19 +131,11 @@ export default function App() {
                     <span className="shrink-0">{item.icon}</span>
                     <div className="min-w-0">
                       <div className="truncate text-sm font-semibold leading-tight">{item.label}</div>
-                      <div className={`truncate text-[11px] ${active ? 'text-blue-100' : 'text-slate-400'}`}>
-                        {item.sub}
-                      </div>
                     </div>
                   </button>
                 );
               })}
             </nav>
-
-            <div className="border-t border-slate-800 px-4 py-2.5 text-[11px] text-slate-400">
-              <div>VAT mặc định: <b className="text-slate-200">{profile.defaultVatRate ?? 8}%</b> (Tự nhớ mặt hàng)</div>
-              <div>Chạy 100% Offline • Tự sao lưu hàng ngày</div>
-            </div>
           </aside>
 
           {/* Main Content Area (keep visited tabs mounted for 0ms instant tab switching) */}

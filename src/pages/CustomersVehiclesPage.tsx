@@ -318,7 +318,7 @@ export function CustomersVehiclesPage({
       <PageHeader
         icon={<Users size={20} />}
         title="Khách Hàng & Hồ Sơ Lịch Sử Xe"
-        subtitle={`${customers.length} khách hàng • ${vehicles.length} đầu xe đang quản lý • Hỗ trợ Thêm / Sửa / Xóa hàng loạt & Excel`}
+        subtitle={`${customers.length} khách hàng • ${vehicles.length} đầu xe`}
         actions={
           <>
             <button
@@ -381,8 +381,8 @@ export function CustomersVehiclesPage({
           <SearchBox
             value={search}
             onChange={setSearch}
-            placeholder="Tìm biển số (VD: gõ 12345 ra 30H-123.45), tên khách, SĐT, MST..."
-            className="w-96"
+            placeholder="Tìm biển số, tên khách, SĐT, MST..."
+            className="w-80"
           />
         </div>
       </div>
@@ -1096,10 +1096,10 @@ function VehicleBulkExcelModal({
           </div>
 
           <div className="md:col-span-5">
-            <Field label="Gắn vào Khách hàng mặc định (nếu file Excel chỉ có danh sách xe của 1 công ty/khách)">
+            <Field label="Khách hàng mặc định (tùy chọn)">
               <Combobox
                 value={targetCustomerId}
-                placeholder="Tự động theo cột 'Tên khách hàng' trong file Excel..."
+                placeholder="Theo cột Tên khách hàng trong file..."
                 options={customers.map((c) => ({
                   value: c.id,
                   label: c.name,
@@ -1109,10 +1109,6 @@ function VehicleBulkExcelModal({
               />
             </Field>
           </div>
-        </div>
-
-        <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-          <b>Cơ chế thông minh 3-trong-1:</b> Biển số chưa có sẽ tự <b>Thêm mới</b> (tự tạo khách hàng nếu tên khách chưa có) • Biển số đã tồn tại (hoặc khớp cột <code>ID Xe</code> khi xuất từ GaraPro) sẽ tự <b>Cập nhật sửa thông tin</b> • Cột <code>Thao tác</code> gõ <b>XOA</b> (hoặc chọn <i>Xóa xe</i> ở bảng dưới) sẽ <b>Xóa xe</b> đó.
         </div>
 
         {pasteMode && (
@@ -1303,10 +1299,7 @@ function VehicleBulkExcelModal({
                     <div className="py-14 text-center text-slate-400 space-y-2">
                       <FileSpreadsheet size={36} className="mx-auto text-emerald-500 opacity-80" />
                       <div className="text-sm font-semibold text-slate-600">
-                        Bấm "1. Chọn file Excel (.xlsx / .csv) tải lên" hoặc "Dán từ Excel (Ctrl+V)" để nạp danh sách xe
-                      </div>
-                      <div className="text-xs">
-                        Mẹo sửa nhanh hàng loạt: Bấm <b>"Xuất xe hiện có ra Excel để sửa"</b>, chỉnh sửa trên Excel rồi tải file đó lên lại!
+                        Chọn file Excel (.xlsx / .csv) hoặc dán dữ liệu từ Excel (Ctrl+V)
                       </div>
                     </div>
                   </td>
@@ -1632,7 +1625,7 @@ function CustomerEditorModal({
         <Field label="Tên khách hàng / Tên công ty (*)" className="col-span-2">
           <input autoFocus className="input" value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </Field>
-        <Field label="Mã số thuế (Nếu xuất HĐ)">
+        <Field label="Mã số thuế">
           <input className="input" value={form.tax_code || ''} onChange={(e) => setForm({ ...form, tax_code: e.target.value })} />
         </Field>
         <Field label="Dư nợ đầu kỳ (VNĐ)">
@@ -1700,7 +1693,7 @@ function VehicleEditorModal({
             onChange={(val) => setForm({ ...form, customer_id: val })}
           />
         </Field>
-        <Field label="Biển số xe (*) — Gõ tự gợi ý xe đã có">
+        <Field label="Biển số xe (*)">
           <AutocompleteInput
             autoFocus
             className="input font-mono font-bold uppercase"
