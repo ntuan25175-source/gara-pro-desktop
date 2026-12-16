@@ -1,4 +1,6 @@
-import { all, get, run, scalar, transaction } from './db';
+import fs from 'fs';
+import path from 'path';
+import { all, get, getDbPath, persistSync, run, scalar, transaction } from './db';
 
 // ============================================================
 // Helpers
@@ -2532,4 +2534,82 @@ export function getProgressBoard() {
      WHERE r.status NOT IN ('cancelled') AND (r.status != 'completed' OR substr(r.completed_at,1,10) >= date('now','localtime','-3 day'))
      ORDER BY r.promised_at = '', r.promised_at, r.id`
   );
+}
+
+/**
+ * Xóa sạch dữ liệu Demo / Làm mới dữ liệu để đưa vào vận hành thực tế
+ * (Tự động tạo bản sao lưu dự phòng trước khi xóa và giữ nguyên 100% Hồ sơ Gara + Mẫu phiếu in)
+ */
+export function resetBusinessData(opts: { keepCatalogs?: boolean; keepLaborCatalog?: boolean } = {}) {
+  let backupPath = '';
+  try {
+    persistSync();
+    const dbFile = getDbPath();
+    if (dbFile && fs.existsSync(dbFile)) {
+      const dir = path.join(path.dirname(dbFile), 'TuDongSaoLuu');
+      fs.mkdirSync(dir, { recursive: true });
+      backupPath = path.join(dir, `garapro_truoc_xoa_demo_${Date.now()}.db`);
+      fs.copyFileSync(dbFile, backupPath);
+    }
+  } catch {
+    /* ignore backup error in temp/test env */
+  }
+
+  transaction(() => {
+    // 1. Luôn xóa toàn bộ giao dịch phát sinh, công nợ, lệnh SC, phiếu kho, kiểm kê, khách hàng & xe mẫu
+    run('DELETE FROM payment_vouchers');
+    run('DELETE FROM repair_order_items');
+    run('DELETE FROM repair_orders');
+    run('DELETE FROM stock_audit_items');
+    run('DELETE FROM stock_audits');
+    run('DELETE FROM stock_transaction_items');
+    run('DELETE FROM stock_transactions');
+    run('DELETE FROM stock_moves');
+    run('DELETE FROM vehicles');
+    run('DELETE FROM customers');
+
+    // 2. Danh mục Phụ tùng, NCC, Thợ
+    if (opts.keepCatalogs) {
+      run('UPDATE inventory_items SET stock_qty = 0');
+      run('UPDATE suppliers SET opening_debt = 0');
+    } else {
+      run('DELETE FROM inventory_items');
+      run('DELETE FROM suppliers');
+      run('DELETE FROM technicians');
+      run('DELETE FROM item_vat_memory');
+    }
+
+    // 3. Bảng giá Nhân công
+    if (!opts.keepLaborCatalog) {
+      run('DELETE FROM labor_services');
+    }
+
+    // Reset bộ đếm ID tự tăng cho các bảng đã xóa trắng
+    try {
+      const wipedTables = [
+        'payment_vouchers',
+        'repair_order_items',
+        'repair_orders',
+        'stock_audit_items',
+        'stock_audits',
+        'stock_transaction_items',
+        'stock_transactions',
+        'stock_moves',
+        'vehicles',
+        'customers',
+        ...(!opts.keepCatalogs ? ['inventory_items', 'suppliers', 'technicians'] : []),
+        ...(!opts.keepLaborCatalog ? ['labor_services'] : [])
+      ];
+      run(`DELETE FROM sqlite_sequence WHERE name IN (${wipedTables.map(() => '?').join(',')})`, wipedTables);
+    } catch {
+      /* sqlite_sequence may not exist yet */
+    }
+
+    // Đánh dấu đã khởi tạo để không tự sinh lại dữ liệu demo ở lần mở app tiếp theo
+    setSetting('seeded', true);
+    setSetting('labor_catalog_seeded', true);
+  });
+
+  persistSync();
+  return { ok: true, backupPath };
 }

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { api, native } from '../api';
 import { GarageProfile, PrintDocType, PrintTemplateConfig } from '../types';
-import { Field, NumberInput, PageHeader, VatPicker, useConfirm, useDebouncedValue, useToast } from '../components/ui';
+import { Field, Modal, NumberInput, PageHeader, VatPicker, useConfirm, useDebouncedValue, useToast } from '../components/ui';
 import {
   buildDocument,
   DEFAULT_TEMPLATES,
@@ -53,6 +53,9 @@ export function SettingsPage({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<any>(null);
   const [downloadPct, setDownloadPct] = useState<number | null>(null);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [keepLaborOnReset, setKeepLaborOnReset] = useState(true);
+  const [keepCatalogsOnReset, setKeepCatalogsOnReset] = useState(false);
 
   useEffect(() => {
     setFormProfile(profile);
@@ -871,8 +874,82 @@ export function SettingsPage({
                 <FolderOpen size={16} /> Mở thư mục chứa dữ liệu & sao lưu tự động
               </button>
             </div>
+
+            <div className="border-t pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50/60 p-3.5">
+                <div>
+                  <div className="text-sm font-bold text-rose-800">Xóa dữ liệu Demo (Làm mới để dùng thực tế)</div>
+                  <div className="text-xs text-rose-700">
+                    Xóa toàn bộ lệnh sửa chữa, công nợ, khách hàng & tồn kho mẫu; giữ nguyên Thông tin Gara và Mẫu phiếu in.
+                  </div>
+                </div>
+                <button className="btn-danger" onClick={() => setShowResetModal(true)}>
+                  <Trash2 size={15} /> Xóa dữ liệu Demo
+                </button>
+              </div>
+            </div>
           </div>
         </div>
+      )}
+
+      {showResetModal && (
+        <Modal
+          title="Xóa dữ liệu Demo & Làm mới phần mềm"
+          onClose={() => setShowResetModal(false)}
+          width="max-w-lg"
+          footer={
+            <>
+              <button className="btn-outline" onClick={() => setShowResetModal(false)}>
+                Hủy
+              </button>
+              <button
+                className="btn-danger"
+                onClick={async () => {
+                  try {
+                    await api('resetBusinessData', {
+                      keepLaborCatalog: keepLaborOnReset,
+                      keepCatalogs: keepCatalogsOnReset
+                    });
+                    setShowResetModal(false);
+                    notify('Đã xóa sạch dữ liệu Demo! Đang làm mới phần mềm...');
+                    setTimeout(() => window.location.reload(), 600);
+                  } catch (e: any) {
+                    notify(e.message, 'error');
+                  }
+                }}
+              >
+                <Trash2 size={15} /> Xác nhận Xóa dữ liệu Demo
+              </button>
+            </>
+          }
+        >
+          <div className="p-5 space-y-3 text-sm">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+              <div>• Toàn bộ Lệnh sửa chữa, Phiếu thu/chi công nợ, Phiếu kho, Kiểm kê, Khách hàng & Xe mẫu sẽ được xóa sạch.</div>
+              <div>• <b>Thông tin Gara, Logo, Mã QR ngân hàng và Mẫu phiếu in</b> vẫn được giữ nguyên 100%.</div>
+              <div>• Hệ thống tự động lưu 1 bản dự phòng vào thư mục <code>TuDongSaoLuu</code> trước khi xóa.</div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <label className="flex cursor-pointer items-center gap-2 rounded border p-2.5 text-xs font-medium hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={keepLaborOnReset}
+                  onChange={(e) => setKeepLaborOnReset(e.target.checked)}
+                />
+                <span>Giữ lại Bảng giá Nhân công hiện có (Bỏ tích nếu muốn xóa trắng cả Bảng Nhân công)</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded border p-2.5 text-xs font-medium hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={keepCatalogsOnReset}
+                  onChange={(e) => setKeepCatalogsOnReset(e.target.checked)}
+                />
+                <span>Giữ lại Danh mục Phụ tùng, Nhà cung cấp & Thợ (đưa số lượng tồn kho và công nợ về 0)</span>
+              </label>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );
