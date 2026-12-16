@@ -21,6 +21,44 @@ export function formatDateVN(dateStr?: string | null): string {
   return dateStr;
 }
 
+export function formatDateTimeVN(dtStr?: string | null): string {
+  if (!dtStr) return '';
+  const normalized = dtStr.trim().replace('T', ' ');
+  const datePart = formatDateVN(normalized.slice(0, 10));
+  const timePart = normalized.length >= 16 ? normalized.slice(11, 16) : '';
+  return timePart ? `${timePart} • ${datePart}` : datePart;
+}
+
+export function formatWorkshopDuration(receivedAt?: string | null, endAt?: string | null): string {
+  if (!receivedAt) return '';
+  const parseLocal = (s: string) => {
+    const clean = s.trim().replace(' ', 'T');
+    const d = new Date(clean.length === 10 ? `${clean}T08:00:00` : clean);
+    return d.getTime();
+  };
+  const startMs = parseLocal(receivedAt);
+  const endMs = endAt ? parseLocal(endAt) : Date.now();
+  if (isNaN(startMs) || isNaN(endMs)) return '';
+  const diffMin = Math.max(1, Math.floor((endMs - startMs) / 60000));
+  if (diffMin < 60) return `${diffMin} phút`;
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  if (hours < 24) return mins > 0 ? `${hours} giờ ${mins} phút` : `${hours} giờ`;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `${days} ngày ${remHours} giờ` : `${days} ngày`;
+}
+
+export function nowLocalInputISO(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day}T${hh}:${mm}`;
+}
+
 export function todayISO(): string {
   const d = new Date();
   const y = d.getFullYear();

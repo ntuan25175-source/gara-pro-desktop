@@ -1432,7 +1432,7 @@ export function saveRepairOrder(data: any) {
       data.old_parts_note || '',
       Number(data.discount_amount || 0),
       data.warranty_note || '',
-      data.received_at || nowStamp(),
+      data.received_at ? String(data.received_at).replace('T', ' ') : nowStamp(),
       data.promised_at || '',
       data.notes || ''
     ];
@@ -1527,13 +1527,15 @@ export function updateRepairOrderStatus(id: number, status: string) {
   return transaction(() => {
     const ro = get<any>('SELECT * FROM repair_orders WHERE id = ?', [id]);
     if (!ro) throw new Error('Không tìm thấy lệnh sửa chữa');
-    if (ro.status === 'completed' && status !== 'completed') {
+    if (status === 'cancelled') {
       const paid = scalar(
         `SELECT COALESCE(SUM(amount),0) FROM payment_vouchers WHERE repair_order_id = ? AND voucher_type='customer_receipt'`,
         [id]
       );
-      if (paid > 0 && status === 'cancelled') {
-        throw new Error('Lệnh đã quyết toán và có phiếu thu. Hãy xóa phiếu thu trước khi hủy lệnh.');
+      if (paid > 0) {
+        throw new Error(
+          `Lệnh sửa chữa đã thu ${Math.round(paid).toLocaleString('vi-VN')} đ. Vui lòng xóa phiếu thu trong mục Công nợ trước khi hủy lệnh.`
+        );
       }
     }
     if (status === 'completed') {
@@ -1552,6 +1554,30 @@ export function updateRepairOrderStatus(id: number, status: string) {
     syncRoStock(id);
     recalcRoTotals(id);
     return true;
+  });
+}
+
+export function cancelRepairOrder(id: number, reason = '') {
+  return transaction(() => {
+    const ro = get<any>('SELECT * FROM repair_orders WHERE id = ?', [id]);
+    if (!ro) throw new Error('Không tìm thấy lệnh sửa chữa');
+    const paid = scalar(
+      `SELECT COALESCE(SUM(amount),0) FROM payment_vouchers WHERE repair_order_id = ? AND voucher_type='customer_receipt'`,
+      [id]
+    );
+    if (paid > 0) {
+      throw new Error(
+        `Lệnh sửa chữa đã thu ${Math.round(paid).toLocaleString('vi-VN')} đ. Vui lòng xóa phiếu thu trong mục Công nợ trước khi hủy lệnh.`
+      );
+    }
+    const stamp = nowStamp().slice(0, 16);
+    const reasonText = String(reason || '').trim();
+    const cancelLine = `[Hủy lệnh ${stamp}]${reasonText ? ': ' + reasonText : ''}`;
+    const nextNotes = ro.notes ? `${ro.notes}\n${cancelLine}` : cancelLine;
+    run(`UPDATE repair_orders SET status = 'cancelled', completed_at = '', notes = ? WHERE id = ?`, [nextNotes, id]);
+    syncRoStock(id);
+    recalcRoTotals(id);
+    return getRepairOrder(id);
   });
 }
 
@@ -2406,8 +2432,18 @@ export function getDashboard() {
      GROUP BY t.id ORDER BY labor DESC LIMIT 8`,
     [monthStart, t]
   );
+  const workshopVehicles = all<any>(
+    `SELECT r.id, r.code, r.status, r.received_at, r.promised_at, r.total_amount, r.customer_request, r.odo_in,
+       v.plate, v.brand, v.model, c.name AS customer_name, c.phone AS customer_phone, t.name AS lead_tech_name
+     FROM repair_orders r
+     JOIN vehicles v ON v.id = r.vehicle_id
+     JOIN customers c ON c.id = r.customer_id
+     LEFT JOIN technicians t ON t.id = r.lead_tech_id
+     WHERE r.status NOT IN ('completed','cancelled')
+     ORDER BY r.received_at ASC, r.id ASC`
+  );
   const recentOrders = all<any>(
-    `SELECT r.id, r.code, r.status, r.received_at, r.total_amount, v.plate, c.name AS customer_name
+    `SELECT r.id, r.code, r.status, r.received_at, r.completed_at, r.promised_at, r.total_amount, v.plate, v.brand, v.model, c.name AS customer_name
      FROM repair_orders r JOIN vehicles v ON v.id = r.vehicle_id JOIN customers c ON c.id = r.customer_id
      ORDER BY r.id DESC LIMIT 8`
   );
@@ -2438,6 +2474,7 @@ export function getDashboard() {
     mix,
     topParts,
     topTechs,
+    workshopVehicles,
     recentOrders,
     collectedMonth,
     paidSupplierMonth,
@@ -2447,7 +2484,7 @@ export function getDashboard() {
 
 export function getRevenueReport(fromDate: string, toDate: string) {
   const rows = all<any>(
-    `SELECT r.id, r.code, r.completed_at, r.subtotal_before_tax, r.discount_amount, r.vat_8_amount, r.vat_10_amount, r.other_vat_amount,
+    `SELECT r.id, r.code, r.received_at, r.completed_at, r.subtotal_before_tax, r.discount_amount, r.vat_8_amount, r.vat_10_amount, r.other_vat_amount,
        r.total_amount, r.paid_amount, r.debt_amount, r.total_parts_cost, r.total_outsource_cost, r.total_tech_commission, r.gross_profit,
        v.plate, c.name AS customer_name,
        COALESCE((SELECT SUM(line_before_tax) FROM repair_order_items i WHERE i.repair_order_id = r.id AND i.item_type='part'),0) AS parts_revenue,

@@ -16,7 +16,9 @@ import {
   ArrowRight,
   ArrowLeft,
   GripVertical,
-  Clock
+  Clock,
+  Ban,
+  RotateCcw
 } from 'lucide-react';
 import { api } from '../api';
 import {
@@ -53,11 +55,14 @@ import {
   compactPlate,
   firstDayOfMonthISO,
   formatCurrency,
+  formatDateTimeVN,
   formatDateVN,
   formatNumber,
+  formatWorkshopDuration,
   matchesSearch,
   moneyToVietnameseWords,
   normalizeItemName,
+  nowLocalInputISO,
   RO_STATUS_META,
   todayISO
 } from '../utils/format';
@@ -105,6 +110,7 @@ export function RepairOrdersPage({
   const [vatMemory, setVatMemory] = useState<Record<string, { vat_rate: number; last_price: number; item_type: string }>>({});
 
   const [editingRo, setEditingRo] = useState<any | null>(null);
+  const [cancelTargetRo, setCancelTargetRo] = useState<any | null>(null);
   const [preview, setPreview] = useState<any>(null);
 
   // Drag & Drop state for Kanban Progress Board
@@ -190,6 +196,8 @@ export function RepairOrdersPage({
         status: 'received',
         old_parts_action: 'returned_to_customer',
         warranty_note: profile.defaultWarrantyNote,
+        received_at: nowLocalInputISO(),
+        promised_at: todayISO() + 'T17:30',
         items: []
       });
       onClearExternalTrigger?.();
@@ -225,6 +233,7 @@ export function RepairOrdersPage({
       old_parts_note: '',
       discount_amount: 0,
       warranty_note: profile.defaultWarrantyNote,
+      received_at: nowLocalInputISO(),
       promised_at: todayISO() + 'T17:30',
       items: []
     });
@@ -490,10 +499,32 @@ export function RepairOrdersPage({
                                 {ro.plate}
                               </span>
                             </div>
-                            <span className="font-mono text-[11px] font-semibold text-blue-600">{ro.code}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[11px] font-semibold text-blue-600">{ro.code}</span>
+                              {ro.status !== 'completed' && ro.status !== 'cancelled' && (
+                                <button
+                                  type="button"
+                                  title="Hủy lệnh sửa chữa"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCancelTargetRo(ro);
+                                  }}
+                                  className="rounded p-0.5 text-slate-300 hover:bg-rose-50 hover:text-rose-600"
+                                >
+                                  <Ban size={13} />
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <div className="mt-1.5 text-xs font-semibold text-slate-800 truncate">
                             {[ro.brand, ro.model].filter(Boolean).join(' ') || 'Xe khách'} — {ro.customer_name}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
+                            <Clock size={11} />
+                            <span>
+                              Vào: {formatDateTimeVN(ro.received_at)}
+                              {ro.status !== 'completed' ? ` (${formatWorkshopDuration(ro.received_at)})` : ''}
+                            </span>
                           </div>
                           {ro.customer_request && (
                             <div className="mt-1 line-clamp-2 text-xs text-slate-500">{ro.customer_request}</div>
@@ -554,17 +585,21 @@ export function RepairOrdersPage({
                   <th className="w-28">Biển số</th>
                   <th>Khách hàng & Dòng xe</th>
                   <th>Yêu cầu sửa chữa</th>
-                  <th className="w-24">Ngày nhận</th>
+                  <th className="w-36">Vào xưởng</th>
                   <th className="w-36">Tiến độ</th>
                   <th className="w-28 text-right">Tổng quyết toán</th>
                   <th className="w-28 text-right">Còn nợ</th>
                   <th className="w-28 text-right">Lãi gộp xe</th>
-                  <th className="w-32 text-right">In nhanh</th>
+                  <th className="w-40 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredListOrders.map((ro) => (
-                  <tr key={ro.id} className="cursor-pointer" onClick={() => openExistingRo(ro.id)}>
+                  <tr
+                    key={ro.id}
+                    className={`cursor-pointer ${ro.status === 'cancelled' ? 'bg-slate-50/80 opacity-75' : ''}`}
+                    onClick={() => openExistingRo(ro.id)}
+                  >
                     <td className="font-mono text-xs font-bold text-blue-700">{ro.code}</td>
                     <td>
                       <span className="rounded border border-slate-700 bg-white px-1.5 py-0.5 font-mono text-xs font-extrabold">
@@ -578,7 +613,7 @@ export function RepairOrdersPage({
                       </div>
                     </td>
                     <td className="max-w-xs truncate text-xs text-slate-600">{ro.customer_request}</td>
-                    <td className="text-xs">{formatDateVN(ro.received_at)}</td>
+                    <td className="text-xs text-slate-600">{formatDateTimeVN(ro.received_at)}</td>
                     <td>
                       <span className={`badge ${RO_STATUS_META[ro.status]?.badge || ''}`}>
                         {RO_STATUS_META[ro.status]?.shortLabel || ro.status}
@@ -607,8 +642,34 @@ export function RepairOrdersPage({
                         >
                           QT
                         </button>
+                        {ro.status !== 'cancelled' ? (
+                          <button
+                            title="Hủy lệnh sửa chữa"
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            onClick={() => setCancelTargetRo(ro)}
+                          >
+                            <Ban size={14} />
+                          </button>
+                        ) : (
+                          <button
+                            title="Khôi phục lại lệnh đã hủy"
+                            className="rounded p-1 text-blue-600 hover:bg-blue-50"
+                            onClick={async () => {
+                              try {
+                                await api('updateRepairOrderStatus', ro.id, 'received');
+                                notify(`Đã khôi phục lệnh ${ro.code}`);
+                                loadOrders();
+                                loadMeta();
+                              } catch (err: any) {
+                                notify(err.message, 'error');
+                              }
+                            }}
+                          >
+                            <RotateCcw size={14} />
+                          </button>
+                        )}
                         <button
-                          title="Xóa lệnh"
+                          title="Xóa vĩnh viễn lệnh"
                           className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                           onClick={async () => {
                             if (!(await confirm({ message: `Xóa lệnh sửa chữa ${ro.code}?`, danger: true }))) return;
@@ -666,6 +727,25 @@ export function RepairOrdersPage({
           }}
           onSupplierCreated={async () => {
             setSuppliers(await api<Supplier[]>('listSuppliers', ''));
+          }}
+          onRequestCancel={(ro) => setCancelTargetRo(ro)}
+        />
+      )}
+
+      {cancelTargetRo && (
+        <CancelRepairOrderModal
+          ro={cancelTargetRo}
+          onClose={() => setCancelTargetRo(null)}
+          onCancelled={async (updatedRo) => {
+            setCancelTargetRo(null);
+            await loadOrders();
+            await loadMeta();
+            window.dispatchEvent(new CustomEvent('garapro:refresh', { detail: 'dashboard' }));
+            window.dispatchEvent(new CustomEvent('garapro:refresh', { detail: 'inventory' }));
+            window.dispatchEvent(new CustomEvent('garapro:refresh', { detail: 'debt' }));
+            if (editingRo && editingRo.id === updatedRo.id) {
+              setEditingRo(updatedRo);
+            }
           }}
         />
       )}
@@ -766,7 +846,8 @@ function RepairOrderWorkspaceModal({
   profile,
   onClose,
   onSavedAndPrint,
-  onSupplierCreated
+  onSupplierCreated,
+  onRequestCancel
 }: {
   initial: any;
   parts: InventoryItem[];
@@ -779,6 +860,7 @@ function RepairOrderWorkspaceModal({
   onClose: () => void;
   onSavedAndPrint: (roId: number, docType?: 'repair_order' | 'quotation' | 'settlement') => Promise<void>;
   onSupplierCreated: () => Promise<void>;
+  onRequestCancel: (ro: any) => void;
 }) {
   const { notify } = useToast();
   const defaultVat = profile.defaultVatRate ?? 8;
@@ -1082,6 +1164,24 @@ function RepairOrderWorkspaceModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {form.id && form.status !== 'cancelled' && (
+              <button
+                type="button"
+                className="btn-outline border-rose-300 text-rose-600 hover:bg-rose-50"
+                onClick={() => onRequestCancel(form)}
+              >
+                <Ban size={15} /> Hủy lệnh SC
+              </button>
+            )}
+            {form.id && form.status === 'cancelled' && (
+              <button
+                type="button"
+                className="btn-outline border-blue-400 text-blue-700 hover:bg-blue-50"
+                onClick={() => saveRo('received')}
+              >
+                <RotateCcw size={15} /> Khôi phục lại lệnh
+              </button>
+            )}
             <button className="btn-outline" onClick={() => saveRo(undefined, 'repair_order')}>
               <Printer size={15} /> In Lệnh SC
             </button>
@@ -1091,7 +1191,7 @@ function RepairOrderWorkspaceModal({
             >
               <Printer size={15} /> Lưu & In Báo Giá
             </button>
-            {form.status !== 'repairing' && form.status !== 'completed' && (
+            {form.status !== 'repairing' && form.status !== 'completed' && form.status !== 'cancelled' && (
               <button className="btn-primary" onClick={() => saveRo('repairing')}>
                 <Play size={15} /> Khách duyệt → Bắt đầu sửa (Trừ kho)
               </button>
@@ -1099,15 +1199,16 @@ function RepairOrderWorkspaceModal({
             <button className="btn-outline" onClick={() => saveRo()}>
               Lưu thay đổi
             </button>
-            {form.status !== 'completed' ? (
-              <button className="btn-success" onClick={openSettlementConfirm}>
-                <CheckCircle2 size={16} /> Nghiệm thu & Chốt Quyết toán
-              </button>
-            ) : (
-              <button className="btn-success" onClick={() => saveRo(undefined, 'settlement')}>
-                <Printer size={16} /> In Quyết toán & Biên bản nghiệm thu
-              </button>
-            )}
+            {form.status !== 'cancelled' &&
+              (form.status !== 'completed' ? (
+                <button className="btn-success" onClick={openSettlementConfirm}>
+                  <CheckCircle2 size={16} /> Nghiệm thu & Chốt Quyết toán
+                </button>
+              ) : (
+                <button className="btn-success" onClick={() => saveRo(undefined, 'settlement')}>
+                  <Printer size={16} /> In Quyết toán & Biên bản nghiệm thu
+                </button>
+              ))}
           </div>
         </div>
       }
@@ -1127,6 +1228,17 @@ function RepairOrderWorkspaceModal({
         </div>
 
         <div className="flex-1 overflow-auto p-5">
+          {form.status === 'cancelled' && (
+            <div className="mb-4 flex items-center justify-between rounded-lg border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-800">
+              <div>
+                <b>Lệnh sửa chữa này đã bị hủy.</b>
+                {form.notes && <span className="ml-2">{form.notes}</span>}
+              </div>
+              <button type="button" className="btn-outline bg-white py-1 text-xs text-blue-700" onClick={() => saveRo('received')}>
+                <RotateCcw size={13} /> Khôi phục lại lệnh
+              </button>
+            </div>
+          )}
           {/* Sub-tab 1: Vehicle & Customer Reception */}
           {activeTab === 'reception' && (
             <div className="space-y-4">
@@ -1231,7 +1343,7 @@ function RepairOrderWorkspaceModal({
                 </Field>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                 <Field label="Cố vấn dịch vụ tiếp nhận">
                   <input
                     className="input"
@@ -1239,7 +1351,7 @@ function RepairOrderWorkspaceModal({
                     onChange={(e) => setForm({ ...form, advisor_name: e.target.value })}
                   />
                 </Field>
-                <Field label="Kỹ thuật viên / Tổ trưởng phụ trách chính">
+                <Field label="Kỹ thuật viên phụ trách chính">
                   <select
                     className="input"
                     value={form.lead_tech_id || ''}
@@ -1253,11 +1365,19 @@ function RepairOrderWorkspaceModal({
                     ))}
                   </select>
                 </Field>
+                <Field label="Thời gian xe vào xưởng">
+                  <input
+                    type="datetime-local"
+                    className="input"
+                    value={(form.received_at || nowLocalInputISO()).replace(' ', 'T').slice(0, 16)}
+                    onChange={(e) => setForm({ ...form, received_at: e.target.value })}
+                  />
+                </Field>
                 <Field label="Thời gian hẹn giao xe dự kiến">
                   <input
                     type="datetime-local"
                     className="input"
-                    value={(form.promised_at || '').slice(0, 16)}
+                    value={(form.promised_at || '').replace(' ', 'T').slice(0, 16)}
                     onChange={(e) => setForm({ ...form, promised_at: e.target.value })}
                   />
                 </Field>
@@ -2007,6 +2127,100 @@ function MultiLaborPickerModal({
             </tbody>
           </table>
         </div>
+      </div>
+    </Modal>
+  );
+}
+
+const QUICK_CANCEL_REASONS = [
+  'Khách chưa đồng ý báo giá',
+  'Khách hẹn hôm khác quay lại',
+  'Chưa có phụ tùng thay thế',
+  'Lập nhầm / trùng lệnh sửa chữa'
+];
+
+function CancelRepairOrderModal({
+  ro,
+  onClose,
+  onCancelled
+}: {
+  ro: any;
+  onClose: () => void;
+  onCancelled: (updatedRo: any) => Promise<void>;
+}) {
+  const { notify } = useToast();
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleConfirmCancel = async () => {
+    setSubmitting(true);
+    try {
+      const updated = await api<any>('cancelRepairOrder', ro.id, reason);
+      notify(`Đã hủy lệnh sửa chữa ${ro.code} (Xe ${ro.plate})`);
+      await onCancelled(updated);
+    } catch (err: any) {
+      notify(err.message, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Hủy lệnh sửa chữa ${ro.code} — Xe ${ro.plate}`}
+      onClose={onClose}
+      width="max-w-lg"
+      footer={
+        <>
+          <button className="btn-outline" onClick={onClose}>
+            Đóng
+          </button>
+          <button disabled={submitting} className="btn-danger" onClick={handleConfirmCancel}>
+            <Ban size={15} /> {submitting ? 'Đang xử lý...' : 'Xác nhận Hủy lệnh'}
+          </button>
+        </>
+      }
+    >
+      <div className="p-5 space-y-3 text-sm">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 space-y-1">
+          <div>
+            Xác nhận hủy lệnh sửa chữa <b>{ro.code}</b> của xe <b className="font-mono">{ro.plate}</b> ({ro.customer_name}).
+          </div>
+          <div>
+            Nếu lệnh đã tạm xuất phụ tùng khỏi kho, toàn bộ số lượng phụ tùng sẽ được <b>tự động hoàn trả lại tồn kho</b>.
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="text-xs font-semibold text-slate-600">Chọn nhanh lý do hủy:</div>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_CANCEL_REASONS.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setReason(r)}
+                className={`rounded border px-2 py-1 text-xs transition ${
+                  reason === r
+                    ? 'border-rose-500 bg-rose-50 font-semibold text-rose-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <Field label="Lý do hủy lệnh (tùy chọn)">
+          <textarea
+            rows={2}
+            autoFocus
+            className="input"
+            placeholder="Nhập lý do hủy..."
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
       </div>
     </Modal>
   );

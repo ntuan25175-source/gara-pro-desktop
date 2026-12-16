@@ -14,7 +14,16 @@ import { api } from '../api';
 import { GarageProfile } from '../types';
 import { DateRange, PageHeader, StatCard } from '../components/ui';
 import { PrintPreviewModal } from '../components/PrintPreviewModal';
-import { firstDayOfMonthISO, formatCurrency, formatDateVN, formatNumber, RO_STATUS_META, todayISO } from '../utils/format';
+import {
+  firstDayOfMonthISO,
+  formatCurrency,
+  formatDateTimeVN,
+  formatDateVN,
+  formatNumber,
+  formatWorkshopDuration,
+  RO_STATUS_META,
+  todayISO
+} from '../utils/format';
 import { buildReportHtml, esc } from '../utils/print';
 import { saveExcelWorkbook } from '../utils/excel';
 
@@ -56,13 +65,14 @@ export function DashboardPage({
     await saveExcelWorkbook(`BaoCao_DoanhThu_LoiNhuan_${repFrom}_${repTo}.xlsx`, [
       {
         name: 'DoanhThuLoiNhuan',
-        colWidths: [6, 14, 16, 14, 24, 16, 14, 14, 16, 16, 16, 16, 18],
+        colWidths: [6, 18, 18, 16, 14, 24, 16, 14, 14, 16, 16, 16, 16, 18],
         rows: [
           [`BÁO CÁO DOANH THU & LỢI NHUẬN TỪNG ĐẦU XE (${formatDateVN(repFrom)} - ${formatDateVN(repTo)})`],
           [],
           [
             'STT',
-            'Ngày QT',
+            'Thời gian vào xưởng',
+            'Thời gian QT',
             'Mã Lệnh',
             'Biển số',
             'Khách hàng',
@@ -77,7 +87,8 @@ export function DashboardPage({
           ],
           ...(revReport.rows || []).map((r: any, idx: number) => [
             idx + 1,
-            formatDateVN(r.completed_at),
+            formatDateTimeVN(r.received_at),
+            formatDateTimeVN(r.completed_at),
             r.code,
             r.plate,
             r.customer_name,
@@ -91,6 +102,7 @@ export function DashboardPage({
             r.gross_profit
           ]),
           [
+            '',
             '',
             '',
             '',
@@ -325,6 +337,89 @@ export function DashboardPage({
             </div>
           </div>
 
+          {/* Active Vehicles in Workshop + Entry Time */}
+          <div className="card overflow-hidden">
+            <div className="flex items-center justify-between border-b bg-slate-50 px-4 py-2.5">
+              <span className="flex items-center gap-2 text-xs font-bold uppercase text-slate-800">
+                <Car size={15} className="text-blue-600" />
+                Xe đang trong xưởng & Thời gian vào xưởng ({dash.workshopVehicles?.length || 0} xe)
+              </span>
+              <button className="text-xs font-semibold text-blue-600 hover:underline" onClick={() => onNavigate('repair_orders')}>
+                Mở bảng tiến độ →
+              </button>
+            </div>
+            <div className="max-h-72 overflow-auto">
+              <table className="table-base text-xs">
+                <thead className="sticky top-0 z-10">
+                  <tr>
+                    <th className="w-32">Biển số</th>
+                    <th>Khách hàng & Dòng xe</th>
+                    <th className="w-32">Mã lệnh</th>
+                    <th className="w-40">Thời gian vào xưởng</th>
+                    <th className="w-32">Lưu xưởng</th>
+                    <th className="w-40">Hẹn giao dự kiến</th>
+                    <th className="w-36">KTV phụ trách</th>
+                    <th className="w-36">Tiến độ</th>
+                    <th className="w-28 text-right">Tạm tính</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dash.workshopVehicles || []).map((w: any) => {
+                    const isOverdue =
+                      w.promised_at &&
+                      w.promised_at.replace(' ', 'T').slice(0, 16) < new Date().toISOString().slice(0, 16);
+                    return (
+                      <tr key={w.id} className="cursor-pointer hover:bg-blue-50/50" onClick={() => onOpenRo(w.id)}>
+                        <td>
+                          <span className="rounded border-2 border-slate-800 bg-white px-2 py-0.5 font-mono text-xs font-extrabold text-slate-900">
+                            {w.plate}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="font-semibold text-slate-800">{w.customer_name}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {[w.brand, w.model].filter(Boolean).join(' ') || 'Xe khách'}
+                            {w.customer_request ? ` • ${w.customer_request}` : ''}
+                          </div>
+                        </td>
+                        <td className="font-mono font-bold text-blue-700">{w.code}</td>
+                        <td>
+                          <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
+                            <Clock size={12} className="text-blue-600" />
+                            {formatDateTimeVN(w.received_at)}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
+                            {formatWorkshopDuration(w.received_at)}
+                          </span>
+                        </td>
+                        <td className={isOverdue ? 'font-bold text-rose-600' : 'text-slate-600'}>
+                          {w.promised_at ? formatDateTimeVN(w.promised_at) : '-'}
+                          {isOverdue && <span className="ml-1 text-[10px]">(Quá hẹn)</span>}
+                        </td>
+                        <td className="text-slate-600">{w.lead_tech_name || '-'}</td>
+                        <td>
+                          <span className={`badge ${RO_STATUS_META[w.status]?.badge || ''}`}>
+                            {RO_STATUS_META[w.status]?.shortLabel || w.status}
+                          </span>
+                        </td>
+                        <td className="text-right font-bold text-slate-900">{formatCurrency(w.total_amount)}</td>
+                      </tr>
+                    );
+                  })}
+                  {!dash.workshopVehicles?.length && (
+                    <tr>
+                      <td colSpan={9} className="py-6 text-center text-slate-400">
+                        Hiện không có xe nào đang chờ/sửa trong xưởng
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {/* Bottom Row: Low Stock Alerts + Recent Repair Orders + Top Techs */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Low stock */}
@@ -380,6 +475,10 @@ export function DashboardPage({
                         {r.plate} <span className="font-normal text-blue-600">({r.code})</span>
                       </div>
                       <div className="text-slate-500">{r.customer_name}</div>
+                      <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400">
+                        <Clock size={11} />
+                        <span>Vào xưởng: {formatDateTimeVN(r.received_at)}</span>
+                      </div>
                     </div>
                     <div className="text-right">
                       <div className="font-bold">{formatCurrency(r.total_amount)}</div>
@@ -457,7 +556,8 @@ export function DashboardPage({
             <table className="table-base">
               <thead>
                 <tr>
-                  <th className="w-24">Ngày QT</th>
+                  <th className="w-36">Vào xưởng</th>
+                  <th className="w-36">Hoàn thành QT</th>
                   <th className="w-32">Mã Lệnh</th>
                   <th className="w-28">Biển số</th>
                   <th>Khách hàng</th>
@@ -473,7 +573,8 @@ export function DashboardPage({
               <tbody>
                 {(revReport.rows || []).map((r: any) => (
                   <tr key={r.id} className="cursor-pointer" onClick={() => onOpenRo(r.id)}>
-                    <td>{formatDateVN(r.completed_at)}</td>
+                    <td className="text-xs text-slate-600">{formatDateTimeVN(r.received_at)}</td>
+                    <td className="text-xs font-medium">{formatDateTimeVN(r.completed_at)}</td>
                     <td className="font-mono text-xs font-bold text-blue-700">{r.code}</td>
                     <td className="font-mono font-bold">{r.plate}</td>
                     <td className="font-medium">{r.customer_name}</td>
