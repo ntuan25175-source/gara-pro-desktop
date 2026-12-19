@@ -1,5 +1,6 @@
 import { GarageProfile, PrintDocType, PrintTemplateConfig } from '../types';
-import { formatDateVN, formatNumber, moneyToVietnameseWords } from './format';
+import { formatDateTimeVN, formatDateVN, formatNumber, moneyToVietnameseWords } from './format';
+import { renderExcelTemplateToHtml } from './excelTemplate';
 
 export const DEFAULT_PROFILE: GarageProfile = {
   name: 'GARA Ô TÔ CỦA BẠN',
@@ -341,16 +342,118 @@ interface Built {
   fileName: string;
 }
 
-function assemble(p: GarageProfile, t: PrintTemplateConfig, b: Built): string {
+function buildExcelLineItems(docType: PrintDocType, data: any, opts: any = {}): Record<string, string>[] {
+  if (!data) return [];
+  if (docType === 'repair_order' || docType === 'quotation' || docType === 'settlement') {
+    return (data.items || []).map((i: any) => ({
+      _kind: i.item_type || 'part',
+      loai_hang: i.item_type === 'part' ? 'Phụ tùng' : i.item_type === 'outsource' ? 'Gia công' : 'Nhân công',
+      ma_hang: i.part_sku || '',
+      ten_hang: i.name || '',
+      dvt: i.unit || '',
+      so_luong: qtyFmt(i.qty),
+      don_gia: money(i.unit_price),
+      ck_pt: Number(i.discount_pct) ? formatNumber(i.discount_pct) + '%' : '',
+      thanh_tien: money(i.line_before_tax),
+      vat: formatNumber(i.vat_rate) + '%',
+      tien_vat_dong: money(i.line_vat),
+      tong_dong: money(i.line_total),
+      bao_hanh_dong: i.warranty || '',
+      ktv: i.technician_name || '',
+      ghi_chu_dong: ''
+    }));
+  }
+  if (docType === 'stock_receipt') {
+    return (data.items || []).map((i: any) => ({
+      _kind: 'part',
+      loai_hang: 'Phụ tùng',
+      ma_hang: i.part_sku || '',
+      ten_hang: i.part_name || '',
+      dvt: i.input_unit || '',
+      so_luong: qtyFmt(i.input_qty),
+      don_gia: money(i.unit_price),
+      ck_pt: '',
+      thanh_tien: money(i.line_before_tax),
+      vat: formatNumber(i.vat_rate) + '%',
+      tien_vat_dong: money(i.line_vat),
+      tong_dong: money(i.line_total),
+      bao_hanh_dong: '',
+      ktv: '',
+      ghi_chu_dong: ''
+    }));
+  }
+  if (docType === 'stock_audit') {
+    const blank = !!opts?.countSheet;
+    const hideSystem = blank && opts?.hideSystem;
+    const list = (data.items || []).filter((i: any) =>
+      opts?.onlyDiff ? i.actual_qty !== null && Math.abs(i.diff_qty) > 0.0001 : true
+    );
+    return list.map((i: any) => ({
+      _kind: 'part',
+      ma_hang: i.part_sku || '',
+      ten_hang: i.part_name || '',
+      vi_tri: i.location || '',
+      dvt: i.unit || '',
+      so_luong: blank ? '' : i.actual_qty === null ? '' : qtyFmt(i.actual_qty),
+      ton_so: hideSystem ? '' : qtyFmt(i.system_qty),
+      dang_tren_xe: Number(i.on_ro_qty) ? qtyFmt(i.on_ro_qty) : '',
+      thuc_te: blank ? '' : i.actual_qty === null ? '' : qtyFmt(i.actual_qty),
+      chenh_lech:
+        blank || i.actual_qty === null || !i.diff_qty ? '' : (i.diff_qty > 0 ? '+' : '') + qtyFmt(i.diff_qty),
+      gia_tri_lech: blank || !i.diff_value ? '' : money(i.diff_value),
+      ghi_chu_dong: i.reason || ''
+    }));
+  }
+  if (docType === 'customer_debt' || docType === 'supplier_debt') {
+    return (data.entries || []).map((x: any) => ({
+      _kind: 'debt',
+      ngay_ct: formatDateVN(x.date),
+      so_ct: x.code || '',
+      ma_hang: x.code || '',
+      bien_so_dong: x.plate || '',
+      dien_giai: `${x.type_label ? x.type_label + ': ' : ''}${x.description || ''}`,
+      ten_hang: `${x.type_label ? x.type_label + ': ' : ''}${x.description || ''}`,
+      tang: x.increase ? money(x.increase) : '',
+      giam: x.decrease ? money(x.decrease) : '',
+      du_luy_ke: money(x.balance),
+      thanh_tien: money(x.balance)
+    }));
+  }
+  if (docType === 'technician_commission') {
+    return (data.lines || []).map((l: any) => ({
+      _kind: 'labor',
+      ktv: l.technician_name || '',
+      ngay_qt: formatDateVN(l.completed_at),
+      ma_lenh: l.ro_code || '',
+      ma_hang: l.ro_code || '',
+      bien_so_dong: l.plate || '',
+      ten_hang: l.name || '',
+      thanh_tien: money(l.line_before_tax),
+      muc_hh: l.commission_type === 'fixed' ? 'Khoán' : formatNumber(l.commission_value) + '%',
+      tien_hh: money(l.commission_amount),
+      tong_dong: money(l.commission_amount)
+    }));
+  }
+  return [];
+}
+
+function assemble(
+  p: GarageProfile,
+  t: PrintTemplateConfig,
+  b: Built,
+  docType: PrintDocType,
+  rawData: any,
+  opts: any = {}
+): string {
   const header = headerHtml(p, t);
   const footerNote = replaceVars(t.footerNote || '', { ...b.vars, hieu_luc: String(p.quoteValidityDays || 7) });
   const sig = signaturesHtml(t.signatures);
   const vars: Record<string, string> = {
     ...b.vars,
     dau_trang: header,
-    logo: p.logoDataUrl ? `<img src="${p.logoDataUrl}" style="max-height:80px"/>` : '',
+    logo: p.logoDataUrl ? `<img src="${p.logoDataUrl}" style="max-height:72px"/>` : '',
     banner: p.headerBannerDataUrl ? `<img src="${p.headerBannerDataUrl}" style="width:100%"/>` : '',
-    qr: p.qrDataUrl ? `<img src="${p.qrDataUrl}" style="width:110px;height:110px"/>` : '',
+    qr: p.qrDataUrl ? `<img src="${p.qrDataUrl}" style="width:105px;height:105px"/>` : '',
     ten_gara: esc(p.name),
     slogan_gara: esc(p.subtitle),
     dia_chi_gara: esc(p.address),
@@ -361,10 +464,17 @@ function assemble(p: GarageProfile, t: PrintTemplateConfig, b: Built): string {
     tieu_de: esc(t.title),
     tieu_de_phu: esc(t.subtitle),
     ghi_chu_cuoi: esc(footerNote),
+    ngay_thang_nam: longDate(b.vars.ngay_iso),
     chu_ky: sig,
     noi_dung: b.body,
     hieu_luc: String(p.quoteValidityDays || 7)
   };
+  if (t.mode === 'custom_excel' && t.excelTemplate) {
+    return renderExcelTemplateToHtml(t.excelTemplate, vars, buildExcelLineItems(docType, rawData, opts), {
+      title: t.title,
+      landscape: !!t.excelLandscape || !!b.landscape
+    });
+  }
   if (t.mode === 'custom_html' && t.customHtml?.trim()) {
     const html = replaceVars(t.customHtml, vars);
     if (/<html/i.test(html)) return html;
@@ -498,10 +608,14 @@ function totalsTable(o: {
 }
 
 function roVars(ro: any): Record<string, string> {
+  const totalVat = Number(ro.vat_8_amount || 0) + Number(ro.vat_10_amount || 0) + Number(ro.other_vat_amount || 0);
   return {
     so_phieu: esc(ro.code),
     ngay: formatDateVN(ro.received_at),
     ngay_iso: (ro.received_at || '').slice(0, 10),
+    gio_vao: formatDateTimeVN(ro.received_at),
+    hen_giao: formatDateTimeVN(ro.promised_at),
+    ngay_hoan_thanh: formatDateTimeVN(ro.completed_at),
     khach_hang: esc(ro.customer_name),
     sdt_khach: esc(ro.customer_phone),
     dia_chi_khach: esc(ro.customer_address),
@@ -511,9 +625,16 @@ function roVars(ro: any): Record<string, string> {
     so_khung: esc(ro.vin),
     so_may: esc(ro.engine_no),
     odo: ro.odo_in ? formatNumber(ro.odo_in, 0) : '',
+    muc_xang: esc(ro.fuel_level || ''),
+    co_van: esc(ro.advisor_name || ''),
+    ktv_chinh: esc(ro.lead_tech_name || ''),
+    tinh_trang_xe: esc(ro.vehicle_condition || ''),
+    yeu_cau_khach: esc(ro.customer_request || ''),
+    chan_doan: esc(ro.diagnosis || ''),
     cong_truoc_thue: money(ro.subtotal_before_tax),
     tong_vat_8: money(ro.vat_8_amount),
     tong_vat_10: money(ro.vat_10_amount),
+    tong_vat: money(totalVat),
     chiet_khau: money(ro.discount_amount),
     tong_cong: money(ro.total_amount),
     da_thanh_toan: money(ro.paid_amount),
@@ -696,12 +817,16 @@ function buildStockReceipt(tx: any, p: GarageProfile, t: PrintTemplateConfig): B
       ngay: formatDateVN(tx.tx_date),
       ngay_iso: tx.tx_date,
       khach_hang: esc(tx.supplier_name || ''),
+      loai_phieu_kho: esc(TX_TYPE_LABELS[tx.tx_type] || ''),
+      so_hd_ncc: esc(tx.supplier_invoice_no || ''),
+      yeu_cau_khach: esc(tx.notes || ''),
       thong_tin: info,
       bang_chi_tiet: table,
       bang_tong: totals + words,
       cong_truoc_thue: money(tx.subtotal_before_tax),
       tong_vat_8: money(tx.vat_8_amount),
       tong_vat_10: money(tx.vat_10_amount),
+      tong_vat: money(Number(tx.vat_8_amount || 0) + Number(tx.vat_10_amount || 0)),
       chiet_khau: money(tx.discount_amount),
       tong_cong: money(tx.total_amount),
       da_thanh_toan: money(tx.paid_amount),
@@ -752,7 +877,16 @@ function buildStockAudit(a: any, p: GarageProfile, t: PrintTemplateConfig, opts:
         totalMinus
       )}</td></tr><tr class="grand"><td>Chênh lệch thuần:</td><td class="r">${money(totalPlus + totalMinus)} đ</td></tr></table>`;
   return {
-    vars: { so_phieu: esc(a.code), ngay: formatDateVN(a.audit_date), ngay_iso: a.audit_date, thong_tin: info, bang_chi_tiet: table, bang_tong: sum },
+    vars: {
+      so_phieu: esc(a.code),
+      ngay: formatDateVN(a.audit_date),
+      ngay_iso: a.audit_date,
+      pham_vi_kk: esc(a.scope_category || 'Toàn bộ kho'),
+      nguoi_kiem_ke: esc(a.auditor_name || ''),
+      thong_tin: info,
+      bang_chi_tiet: table,
+      bang_tong: sum
+    },
     body: info + table + sum,
     fileName: `${blank ? 'PhieuDem_' : 'BienBanKiemKe_'}${a.code}.pdf`
   };
@@ -814,6 +948,12 @@ function buildDebtStatement(st: any, p: GarageProfile, t: PrintTemplateConfig): 
       so_phieu: `DCCN-${esc(e.code || e.id)}-${st.toDate.replace(/-/g, '')}`,
       ngay: formatDateVN(st.toDate),
       ngay_iso: st.toDate,
+      tu_ngay: formatDateVN(st.fromDate),
+      den_ngay: formatDateVN(st.toDate),
+      du_dau_ky: money(st.openingBalance),
+      tong_phat_sinh_tang: money(st.totalIncrease),
+      tong_da_thanh_toan: money(st.totalDecrease),
+      du_cuoi_ky: money(closing),
       khach_hang: esc(e.name),
       sdt_khach: esc(e.phone),
       dia_chi_khach: esc(e.address),
@@ -860,7 +1000,18 @@ function buildCommission(rep: any, p: GarageProfile, t: PrintTemplateConfig): Bu
   const total = `<table class="totals"><tr class="grand"><td>TỔNG TIỀN CÔNG / HOA HỒNG:</td><td class="r">${money(grand)} đ</td></tr></table>
   <div class="words">Bằng chữ: <b>${esc(moneyToVietnameseWords(grand))}</b></div>`;
   return {
-    vars: { so_phieu: `HH-${rep.toDate.replace(/-/g, '')}`, ngay: formatDateVN(rep.toDate), ngay_iso: rep.toDate, bang_chi_tiet: html, bang_tong: total, thong_tin: info },
+    vars: {
+      so_phieu: `HH-${rep.toDate.replace(/-/g, '')}`,
+      ngay: formatDateVN(rep.toDate),
+      ngay_iso: rep.toDate,
+      tu_ngay: formatDateVN(rep.fromDate),
+      den_ngay: formatDateVN(rep.toDate),
+      tong_cong: money(grand),
+      so_tien_bang_chu: esc(moneyToVietnameseWords(grand)),
+      bang_chi_tiet: html,
+      bang_tong: total,
+      thong_tin: info
+    },
     body: info + (html || '<div class="note">Không có dữ liệu trong kỳ.</div>') + total,
     fileName: `HoaHongTho_${rep.fromDate}_${rep.toDate}.pdf`
   };
@@ -911,7 +1062,8 @@ export function buildDocument(
     default:
       throw new Error('Loại phiếu không hỗ trợ');
   }
-  return { html: assemble(profile, t, built), fileName: built.fileName, landscape: !!built.landscape };
+  const isLandscape = t.mode === 'custom_excel' ? !!t.excelLandscape || !!built.landscape : !!built.landscape;
+  return { html: assemble(profile, t, built, docType, data, opts), fileName: built.fileName, landscape: isLandscape };
 }
 
 /** Generic report (tables) with garage header — used for XNT, revenue, debt summary... */

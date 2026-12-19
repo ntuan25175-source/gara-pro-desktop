@@ -11,6 +11,7 @@ import {
   FileText,
   RefreshCw,
   CloudDownload,
+  FileSpreadsheet,
   Image as ImageIcon
 } from 'lucide-react';
 import { api, native } from '../api';
@@ -24,6 +25,13 @@ import {
   sampleCustomTemplate
 } from '../utils/print';
 import { formatCurrency, formatDateVN, todayISO } from '../utils/format';
+import {
+  base64ToUint8,
+  buildSampleExcelTemplateBytes,
+  EXCEL_PLACEHOLDER_GUIDE,
+  parseExcelTemplateBuffer,
+  uint8ToBase64
+} from '../utils/excelTemplate';
 
 export function SettingsPage({
   profile,
@@ -39,6 +47,7 @@ export function SettingsPage({
   const { notify } = useToast();
   const confirm = useConfirm();
   const tplUploadRef = useRef<HTMLInputElement>(null);
+  const excelTplUploadRef = useRef<HTMLInputElement>(null);
 
   const [tab, setTab] = useState<'garage' | 'templates' | 'vat_memory' | 'backup'>('garage');
   const [formProfile, setFormProfile] = useState<GarageProfile>(profile);
@@ -230,21 +239,63 @@ export function SettingsPage({
     }
   }, [selectedDocType, debouncedProfile, debouncedTpl]);
 
+  const handleUploadExcelTemplate = async (file: File) => {
+    const buf = await file.arrayBuffer();
+    const parsedSpec = await parseExcelTemplateBuffer(buf);
+    updateCurrentTpl({
+      mode: 'custom_excel',
+      excelTemplate: parsedSpec,
+      excelFileBase64: uint8ToBase64(new Uint8Array(buf)),
+      excelFileName: file.name
+    });
+    notify(`Đã nạp mẫu phiếu Excel "${file.name}" (${parsedSpec.rowCount} dòng × ${parsedSpec.colCount} cột)! Bấm "Lưu tất cả Mẫu Phiếu In" để áp dụng.`);
+  };
+
+  const handleDownloadStarterExcelTemplate = async () => {
+    const bytes = buildSampleExcelTemplateBytes(selectedDocType, formProfile, currentTpl);
+    const res = await native().saveBinary(`Mau_${selectedDocType}_GaraPro.xlsx`, bytes, [
+      { name: 'Excel Print Template (.xlsx)', extensions: ['xlsx'] }
+    ]);
+    if (res?.success) {
+      notify('Đã tải mẫu Excel (.xlsx) về máy! Bạn mở bằng Excel để chỉnh sửa rồi bấm "Tải mẫu Excel lên".');
+    }
+  };
+
+  const handleSwitchToExcelMode = async () => {
+    if (currentTpl.excelTemplate) {
+      updateCurrentTpl({ mode: 'custom_excel' });
+      return;
+    }
+    const bytes = buildSampleExcelTemplateBytes(selectedDocType, formProfile, currentTpl);
+    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const parsedSpec = await parseExcelTemplateBuffer(buf);
+    updateCurrentTpl({
+      mode: 'custom_excel',
+      excelTemplate: parsedSpec,
+      excelFileBase64: uint8ToBase64(bytes),
+      excelFileName: `Mau_${selectedDocType}_GaraPro.xlsx`
+    });
+  };
+
   const handleUploadCustomTemplate = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const content = await file.text();
-      if (file.name.toLowerCase().endsWith('.json')) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+        await handleUploadExcelTemplate(file);
+      } else if (lower.endsWith('.json')) {
+        const content = await file.text();
         const parsed = JSON.parse(content);
         updateCurrentTpl({ ...parsed, docType: selectedDocType });
         notify(`Đã tải cấu hình mẫu in từ file ${file.name}!`);
       } else {
+        const content = await file.text();
         updateCurrentTpl({
           mode: 'custom_html',
           customHtml: content
         });
-        notify(`Đã tải mẫu phiếu HTML tùy chỉnh "${file.name}"! Xem ngay ở khung bên phải.`);
+        notify(`Đã tải mẫu phiếu HTML "${file.name}"!`);
       }
     } catch (err: any) {
       notify('Không đọc được file mẫu: ' + err.message, 'error');
@@ -464,35 +515,36 @@ export function SettingsPage({
             </Field>
 
             {/* Upload / Download Template Buttons */}
-            <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3 space-y-2">
-              <div className="text-xs font-bold text-blue-900">Tải mẫu về sửa hoặc Tải mẫu riêng của Gara lên:</div>
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+              <div className="text-xs font-bold text-emerald-900">Tùy chỉnh mẫu phiếu in bằng File Excel (.xlsx):</div>
               <div className="flex flex-wrap gap-1.5">
+                <input
+                  ref={excelTplUploadRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  className="hidden"
+                  onChange={handleUploadCustomTemplate}
+                />
                 <input
                   ref={tplUploadRef}
                   type="file"
-                  accept=".html,.htm,.json"
+                  accept=".xlsx,.xls,.html,.htm,.json"
                   className="hidden"
                   onChange={handleUploadCustomTemplate}
                 />
                 <button
                   type="button"
-                  className="btn-primary py-1 text-xs"
-                  onClick={() => tplUploadRef.current?.click()}
+                  className="btn-success py-1 text-xs"
+                  onClick={() => excelTplUploadRef.current?.click()}
                 >
-                  <Upload size={13} /> Tải mẫu lên (.html / .json)
+                  <Upload size={13} /> Tải mẫu Excel lên (.xlsx)
                 </button>
                 <button
                   type="button"
-                  className="btn-outline py-1 text-xs"
-                  onClick={async () => {
-                    const content = currentTpl.customHtml?.trim() || sampleCustomTemplate(selectedDocType);
-                    await native().saveText(`Mau_${selectedDocType}_GaraPro.html`, content, [
-                      { name: 'HTML Print Template', extensions: ['html'] }
-                    ]);
-                    notify('Đã tải file mẫu HTML chuẩn (có đầy đủ mã thông số {{...}}) về máy!');
-                  }}
+                  className="btn-outline bg-white py-1 text-xs"
+                  onClick={handleDownloadStarterExcelTemplate}
                 >
-                  <Download size={13} /> Tải mẫu gốc về sửa (.html)
+                  <FileSpreadsheet size={13} /> Tải mẫu Excel gốc về sửa (.xlsx)
                 </button>
                 <button
                   type="button"
@@ -508,7 +560,7 @@ export function SettingsPage({
             </div>
 
             <Field label="Chế độ biểu mẫu">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   onClick={() => updateCurrentTpl({ mode: 'standard' })}
@@ -516,7 +568,18 @@ export function SettingsPage({
                     currentTpl.mode === 'standard' ? 'border-blue-600 bg-blue-50 text-blue-700' : 'text-slate-600'
                   }`}
                 >
-                  1. Mẫu chuẩn (Tùy chỉnh nhanh)
+                  1. Mẫu chuẩn
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSwitchToExcelMode}
+                  className={`rounded border p-2 text-xs font-semibold ${
+                    currentTpl.mode === 'custom_excel'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  2. Mẫu Excel (.xlsx)
                 </button>
                 <button
                   type="button"
@@ -530,7 +593,7 @@ export function SettingsPage({
                     currentTpl.mode === 'custom_html' ? 'border-blue-600 bg-blue-50 text-blue-700' : 'text-slate-600'
                   }`}
                 >
-                  2. Mẫu HTML Tải lên / Thiết kế riêng
+                  3. Mẫu HTML
                 </button>
               </div>
             </Field>
@@ -621,9 +684,95 @@ export function SettingsPage({
                   />
                 </Field>
               </>
+            ) : currentTpl.mode === 'custom_excel' ? (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-emerald-200 bg-slate-50 p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800">
+                      File Excel đang áp dụng:{' '}
+                      <span className="text-emerald-700">{currentTpl.excelFileName || `Mau_${selectedDocType}.xlsx`}</span>
+                    </span>
+                    {currentTpl.excelTemplate && (
+                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        {currentTpl.excelTemplate.rowCount} dòng × {currentTpl.excelTemplate.colCount} cột
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      className="btn-success py-1 text-xs"
+                      onClick={() => excelTplUploadRef.current?.click()}
+                    >
+                      <Upload size={13} /> Chọn file Excel đã sửa (.xlsx)
+                    </button>
+                    {currentTpl.excelFileBase64 && (
+                      <button
+                        type="button"
+                        className="btn-outline bg-white py-1 text-xs"
+                        onClick={async () => {
+                          const bytes = base64ToUint8(currentTpl.excelFileBase64!);
+                          await native().saveBinary(
+                            currentTpl.excelFileName || `Mau_${selectedDocType}_DangDung.xlsx`,
+                            bytes,
+                            [{ name: 'Excel Print Template (.xlsx)', extensions: ['xlsx'] }]
+                          );
+                        }}
+                      >
+                        <Download size={13} /> Tải file đang dùng về sửa tiếp
+                      </button>
+                    )}
+                  </div>
+
+                  <label className="flex items-center gap-1.5 pt-1 font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={!!currentTpl.excelLandscape}
+                      onChange={(e) => updateCurrentTpl({ excelLandscape: e.target.checked })}
+                    />
+                    In khổ giấy ngang (A4 Landscape)
+                  </label>
+                </div>
+
+                <details className="rounded border bg-slate-50 p-2 text-xs" open>
+                  <summary className="cursor-pointer font-semibold text-emerald-800">
+                    Bảng mã thông số tự động {'{{...}}'} đặt trong ô Excel
+                  </summary>
+                  <div className="mt-2 max-h-48 overflow-auto space-y-1">
+                    {EXCEL_PLACEHOLDER_GUIDE.map((p) => (
+                      <div key={p.code} className="flex justify-between gap-2 border-b pb-0.5">
+                        <code className="selectable font-bold text-rose-700">{p.code}</code>
+                        <span className="text-right text-slate-600">{p.desc}</span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              </div>
             ) : (
               <div className="space-y-2">
-                <Field label="Mã nguồn HTML mẫu phiếu (hoặc bấm 'Tải mẫu lên' ở trên)">
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    className="btn-outline py-1 text-xs"
+                    onClick={() => tplUploadRef.current?.click()}
+                  >
+                    <Upload size={13} /> Tải file .html / .json
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-outline py-1 text-xs"
+                    onClick={async () => {
+                      const content = currentTpl.customHtml?.trim() || sampleCustomTemplate(selectedDocType);
+                      await native().saveText(`Mau_${selectedDocType}_GaraPro.html`, content, [
+                        { name: 'HTML Print Template', extensions: ['html'] }
+                      ]);
+                    }}
+                  >
+                    <Download size={13} /> Xuất mẫu .html
+                  </button>
+                </div>
+                <Field label="Mã nguồn HTML mẫu phiếu">
                   <textarea
                     rows={10}
                     className="input font-mono text-xs"

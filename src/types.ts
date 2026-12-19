@@ -32,7 +32,7 @@ export type PrintDocType =
 export interface PrintTemplateConfig {
   docType: PrintDocType;
   name: string;
-  mode: 'standard' | 'custom_html';
+  mode: 'standard' | 'custom_excel' | 'custom_html';
   title: string;
   subtitle: string;
   showLogo: boolean;
@@ -44,6 +44,10 @@ export interface PrintTemplateConfig {
   footerNote: string;
   signatures: string[];
   customHtml: string;
+  excelTemplate?: any;
+  excelFileBase64?: string;
+  excelFileName?: string;
+  excelLandscape?: boolean;
 }
 
 export interface Customer {
